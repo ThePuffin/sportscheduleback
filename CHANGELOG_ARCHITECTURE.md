@@ -2,6 +2,19 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Added: Local dev `USE_LOCAL_DATA` toggle for MongoDB connection
+
+In local development (`NODE_ENV === 'development'`), setting `USE_LOCAL_DATA=true` in `backend/.env`
+switches the Mongoose connection to `DATABASE_URI_LOCAL` (defaulting to `mongodb://localhost:27017/sportSchedule`,
+with optional `DATABASE_NAME_LOCAL`, `DATABASE_USER_LOCAL`, and `DATABASE_PASS_LOCAL` overrides
+falling back to `DATABASE_NAME`, `DATABASE_USER`, and `DATABASE_PASS`). When `USE_LOCAL_DATA` is
+absent or `false` — and always outside `development` — the backend connects to `DATABASE_URI`, keeping
+deployed environments unchanged.
+
+- **`backend/src/app.module.ts`** — switched `MongooseModule` to `forRootAsync` with `resolveDatabaseConfig(configService)`.
+- **`backend/src/app.module.spec.ts`** — unit tests covering absent/`false` `USE_LOCAL_DATA`, `USE_LOCAL_DATA=true`, `*_LOCAL` overrides, and non-development ignoring `USE_LOCAL_DATA`.
+- **`backend/docs/app.module.ts.md`** — documented `resolveDatabaseConfig` and `USE_LOCAL_DATA`.
+
 ## Fixed: Olympic country deduplication for GET /teams/league/:league
 
 The endpoint `GET /teams/league/:league` returned raw sport-specific entries for Olympic leagues (e.g. `OLYMPICS-HOCKEY-MEN-CAN` and `OLYMPICS-BASKETBALL-MEN-CAN`), causing countries with both hockey and basketball teams to be returned twice. The endpoint now applies `dedupOlympicTeams` (matching `GET /teams`), unifying country delegations into single `OLYMPICS-{GENDER}-{COUNTRY}` entries for both `OLYMPICS-MEN` and `OLYMPICS-WOMEN`. In addition, `TeamService.findOne` now resolves unified Olympic IDs to a representative team if queried directly.
