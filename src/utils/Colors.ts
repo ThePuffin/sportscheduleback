@@ -47,6 +47,42 @@ export const Colors: Record<string, TeamColors> = {
   ...ColorsTeamEnum,
 };
 
+/** Returns the luminance (0-1) of a hex color for lightness detection. */
+export const getLuminance = (hex: string) => {
+  const normalized = normalizeHex(hex);
+  const r = parseInt(normalized.slice(1, 3), 16) / 255;
+  const g = parseInt(normalized.slice(3, 5), 16) / 255;
+  const b = parseInt(normalized.slice(5, 7), 16) / 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+};
+
+/** Returns a contrast-background entry for a given foreground color.
+ *  If the color is light (#FFFFFF-like), background is #000000.
+ *  If the color is dark, background is #ffffff.
+ *  Also returns the original color so the result is a valid TeamColors.
+ */
+export const getContrastingBackground = (color: string): TeamColors => {
+  const isLight = getLuminance(color) > 0.5;
+  return { color, backgroundColor: isLight ? '#000000' : '#ffffff' };
+};
+
+/**
+ * Tries to find a non-degenerate TeamColors entry from ColorsTeamEnum
+ * whose `backgroundColor` differs from the given `color`.
+ * Falls back to a contrast-background entry when no such entry exists.
+ */
+export const getAlternativeTeamColors = (color: string): TeamColors => {
+  const normalized = normalizeHex(color);
+  // Search every entry in ColorsTeamEnum for one where backgroundColor !== color
+  for (const entry of Object.values(ColorsTeamEnum)) {
+    if (normalizeHex(entry.backgroundColor) !== normalized) {
+      return entry;
+    }
+  }
+  // No entry with a different background → use contrast fallback
+  return getContrastingBackground(color);
+};
+
 /**
  * Resolves the colors of a team from its `uniqueId` (`{LEAGUE}-{ABBREV}`).
  *

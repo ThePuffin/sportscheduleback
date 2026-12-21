@@ -576,8 +576,10 @@ query behind the day views:
 1. Filter `{ isActive: true }` + `$expr: { $eq: ['$homeTeamId', '$teamSelectedId'] }` — a game
    is stored once per team, so this keeps exactly one row per game.
 2. Optional `league: { $in: [...] }` (split on `,` / space / `+`, upper-cased) and `skip` / `limit`.
-3. `gameDate` filter: for **today**, the day plus yesterday's games started less than 3 h ago;
-   for any other date, exactly that `gameDate`.
+3. `gameDate` filter:
+   - for **today**, the day plus yesterday's games started less than 3 h ago;
+   - for **tomorrow** (when the requested date is tomorrow's UTC date **and** it is 23:00+ UTC), today's games that have already started — covers users in timezones ahead of UTC (e.g. France at UTC+1 in winter), whose local date is already the next day in UTC while US games are still in progress. The 23:00 UTC guard ensures that viewing a future date earlier in the evening (e.g. checking Dec 22 at 10 PM UTC) does not surface in-progress games from Dec 21;
+   - for any other date, exactly that `gameDate`.
 4. Sort by `startTimeUTC`, then enrich each game (`_enrichGameWithTeamData`) after dropping
    `FINISHED` games older than 12 h (the same 12-hour guard as before).
 

@@ -2,6 +2,13 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Fixed: US in-progress games missing for users ahead of UTC (midnight–1 AM local time)
+
+A user whose local date is ahead of UTC (e.g. France at UTC+1 in winter) opened the schedule for their local day while it was still the previous day in UTC. The day views (`GET /games/date/:gameDate` and `GET /games/league-day/:gameDate`) filtered strictly on `gameDate === requestedDate`, where `today`/`tomorrow` were computed with `toISOString()` (UTC). So at 00:00–01:00 French time (23:00–00:00 UTC) the backend returned only the next UTC day's games and omitted US games still in progress (6–7 PM EST = 23:00–00:00 UTC).
+
+- **`backend/src/games/games.service.ts`** — `findByDate()` and `_findEnrichedGamesForDay()` now also return today's UTC games that started within the last 3 h when the requested date is tomorrow's UTC date **and** it is 23:00+ UTC (so viewing a future date earlier in the evening does not surface in-progress games from the current UTC day).
+- **`backend/docs/games/games.service.ts.md`** — documented the `gameDate` filter behaviour including the new tomorrow clause.
+
 ## Added: Local dev `USE_LOCAL_DATA` toggle for MongoDB connection
 
 In local development (`NODE_ENV === 'development'`), setting `USE_LOCAL_DATA=true` in `backend/.env`

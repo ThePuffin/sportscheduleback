@@ -3319,6 +3319,9 @@ export class GameService {
 
   async findByDate(gameDate: string) {
     const today = readableDate(new Date());
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowString = readableDate(tomorrowDate);
     const yesterdayDate = new Date();
     yesterdayDate.setDate(yesterdayDate.getDate() - 1);
     const yesterdayString = readableDate(yesterdayDate);
@@ -3332,6 +3335,22 @@ export class GameService {
         { gameDate: gameDate },
         {
           gameDate: yesterdayString,
+          startTimeUTC: { $gte: threeHoursAgo.toISOString() },
+        },
+      ];
+    } else if (gameDate === tomorrowString && new Date().getUTCHours() >= 23) {
+      // The user is in a timezone ahead of UTC (e.g. France at UTC+1 in
+      // winter) and it is late in the UTC day (23:00+ UTC): their local date is
+      // already the next day in UTC, so today's UTC games that have already
+      // started are still "today" for them. This only applies when it is 23:00+
+      // UTC, so viewing a future date earlier in the evening (e.g. checking Dec
+      // 22 at 11 PM French time = 10 PM UTC) does not surface in-progress Dec 21 games.
+      const threeHoursAgo = new Date(addHours(new Date(), -3));
+
+      filter.$or = [
+        { gameDate: gameDate },
+        {
+          gameDate: today,
           startTimeUTC: { $gte: threeHoursAgo.toISOString() },
         },
       ];
@@ -4679,6 +4698,9 @@ export class GameService {
     skip?: number,
   ): Promise<any[]> {
     const today = readableDate(new Date());
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowString = readableDate(tomorrowDate);
     const yesterdayDate = new Date();
     yesterdayDate.setDate(yesterdayDate.getDate() - 1);
     const yesterdayString = readableDate(yesterdayDate);
@@ -4703,6 +4725,22 @@ export class GameService {
         { gameDate: gameDate },
         {
           gameDate: yesterdayString,
+          startTimeUTC: { $gte: threeHoursAgo.toISOString() },
+        },
+      ];
+    } else if (gameDate === tomorrowString && new Date().getUTCHours() >= 23) {
+      // The user is in a timezone ahead of UTC (e.g. France at UTC+1 in
+      // winter) and it is late in the UTC day (23:00+ UTC): their local date is
+      // already the next day in UTC, so today's UTC games that have already
+      // started are still "today" for them. This only applies when it is 23:00+
+      // UTC, so viewing a future date earlier in the evening (e.g. checking Dec
+      // 22 at 11 PM French time = 10 PM UTC) does not surface in-progress Dec 21 games.
+      const threeHoursAgo = new Date(addHours(new Date(), -3));
+
+      filter.$or = [
+        { gameDate: gameDate },
+        {
+          gameDate: today,
           startTimeUTC: { $gte: threeHoursAgo.toISOString() },
         },
       ];
