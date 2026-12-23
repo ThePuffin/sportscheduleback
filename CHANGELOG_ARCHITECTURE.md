@@ -2,6 +2,18 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Added: Minor college league logo support (NAIA, NCAA D2, NCCAA) — logos only, no MongoDB storage
+
+Teams from lower-division college leagues (NAIA, NCAA D2, NCCAA) now have their logos collected and merged into `UniversityLogos.ts` / `UniversityLogos.tsx` during `POST /teams/refresh`, **without being stored in MongoDB**. This ensures their logos display correctly in the UI while keeping the database clean of non-D1 teams.
+
+- **`backend/src/utils/enum.ts`** — added `NAIA`, `NCAAD2`, `NCCAA` to the `League` enum so they are iterated during `getTeams()`.
+- **`backend/src/teams/teams.service.ts`** — `getTeams()` skips MongoDB storage for minor-league teams (`continue` in `MINOR_LEAGUES` set) but collects their logos into `minorLeagueLogos`; new `mergeMinorLeagueLogos()` writes them to both `UniversityLogos` files (additive-only).
+- **`backend/src/teams/teams.service.ts`** — `mergeLogosContent()` safety: **never overwrites an existing non-empty logo value**, preventing a lower-division logo from replacing a Division 1 logo that shares the same abbreviation.
+- **`backend/src/teams/tests/teams.service.spec.ts`** — updated logo merge tests to cover the no-overwrite safety rule and new-key addition.
+- **`backend/docs/utils/UniversityLogos.ts.md`** — new documentation file for the logo fallback map.
+- **`backend/docs/teams/teams.service.ts.md`** — documented minor-league handling, `mergeMinorLeagueLogos()`, and logo safety rule.
+- **`updateLeagues.js`** — filters out minor-league teams from Teams.tsx and merges their logos into `UniversityLogos.tsx`.
+
 ## Added: `gameEndType` persistence for OT/SO/AET/PEN/extra-inning games across all sports
 
 Finished games that went beyond regulation now persist a dedicated optional `gameEndType` field

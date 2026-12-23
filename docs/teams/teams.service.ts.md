@@ -18,7 +18,28 @@ This service manages the team catalog, including import from external providers,
 - **Frontend constant generation** — writes team, league and color files used by the frontend
 - **League refresh support** — refreshes teams for one league or all leagues
 
+## Minor College Leagues (NAIA, NCAA D2, NCCAA)
+
+Teams from minor college leagues are **not stored in MongoDB** during `getTeams()`.
+They are skipped via the `MINOR_LEAGUES` set (`NAIA`, `NCAAD2`, `NCCAA`). However,
+their logos are collected and merged into `UniversityLogos.ts` / `UniversityLogos.tsx`
+via `mergeMinorLeagueLogos()` so they display correctly in the UI.
+
+This is additive-only: new keys are added, existing keys are never removed.
+
 ## Main Responsibilities
+
+### `mergeMinorLeagueLogos(minorLeagueLogos)`
+
+Merges minor-league team logos (NAIA, NCAA D2, NCCAA) into the `UniversityLogos`
+files without storing those teams in MongoDB. Pattern: **additive-only** — never
+removes existing keys, and **never overwrites an existing non-empty value** (safety:
+a lower-division logo cannot replace a Division 1 logo that shares the same
+abbreviation).
+
+Writes to both:
+- `backend/src/utils/UniversityLogos.ts`
+- `frontend/constants/UniversityLogos.tsx`
 
 ### `create()`
 
@@ -138,6 +159,10 @@ keys are appended. This guarantees a regeneration never deletes a previously sto
 if the database still has the exact default placeholder (or no color fields) and the existing file
 contains a non-placeholder palette, regeneration retains that palette. A later non-placeholder
 database value can still update it.
+
+**Logo safety:** `mergeLogosContent()` never overwrites an existing non-empty logo value.
+This prevents a lower-division logo (NAIA, D2, NCCAA) from replacing a Division 1 logo that
+shares the same abbreviation.
 
 **Team filtering in `Teams.tsx`:** `generateLeaguesTeamsAndColorsFiles()` only writes teams that
 actually play to the frontend constant:

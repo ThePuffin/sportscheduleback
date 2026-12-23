@@ -596,15 +596,29 @@ describe('TeamService', () => {
       expect(merged).toContain("'TEX': 'http://logo.com/tex.png'");
     });
 
-    it('should update existing logo if new logo entry is valid', () => {
-      const existingContent = `  'ALA': 'http://logo.com/old_ala.png',`;
+    it('should NOT overwrite existing non-empty logo (safety: no league override)', () => {
+      const existingContent = `  'ALA': 'http://logo.com/existing_ala.png',`;
       const newLogos = new Map<string, string>([
-        ['ALA', 'http://logo.com/new_ala.png'],
+        ['ALA', 'http://logo.com/new_ala.png'], // Should NOT overwrite
       ]);
 
       const merged = service['mergeLogosContent'](existingContent, newLogos);
 
-      expect(merged).toContain("'ALA': 'http://logo.com/new_ala.png'");
+      // Safety: existing non-empty logo must never be overwritten
+      expect(merged).toContain("'ALA': 'http://logo.com/existing_ala.png'");
+      expect(merged).not.toContain("'ALA': 'http://logo.com/new_ala.png'");
+    });
+
+    it('should add new logo entry when key does not exist', () => {
+      const existingContent = `  'ALA': 'http://logo.com/existing_ala.png',`;
+      const newLogos = new Map<string, string>([
+        ['TEX', 'http://logo.com/tex.png'], // New addition
+      ]);
+
+      const merged = service['mergeLogosContent'](existingContent, newLogos);
+
+      expect(merged).toContain("'TEX': 'http://logo.com/tex.png'");
+      expect(merged).toContain("'ALA': 'http://logo.com/existing_ala.png'");
     });
   });
 

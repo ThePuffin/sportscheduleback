@@ -21,6 +21,16 @@ const DIVISION_ONE_LEAGUES = new Set<string>([
   CollegeLeague.NCAAWH,
 ]);
 
+/** Minor college leagues whose logos are collected but teams are NOT stored in MongoDB. */
+const MINOR_LEAGUES = new Set<string>([
+  League.NAIA,
+  League.NCAAD2,
+  League.NCAAD3,
+  League.NCCAA,
+  League.USCAA,
+  League.NJCAA,
+]);
+
 /**
  * How long the per-team active-game counts stay valid.
  *
@@ -197,9 +207,41 @@ export class TeamService {
           activeTeams.push(...teams);
         }
 
+        // Collect minor-league logos and non-D1 team logos without storing teams in MongoDB
+        const minorLeagueLogos: { [key: string]: string } = {};
         const savedTeams = [];
         let updateNumber = 0;
         for (const activeTeam of activeTeams) {
+          // Skip MongoDB storage for minor leagues (logos only)
+          if (MINOR_LEAGUES.has(league)) {
+            const parts = activeTeam.uniqueId?.split('-') || [];
+            const abbrev = parts[1] || activeTeam.abbrev || '';
+            if (abbrev) {
+              const key = abbrev.trim().toUpperCase();
+              const logo = activeTeam.teamLogo || UniversityLogos[key] || '';
+              if (logo) {
+                minorLeagueLogos[key] = logo;
+              }
+            }
+            continue;
+          }
+
+          // Collect logos for non-minor-league teams for UniversityLogos
+          // Only collect for CollegeLeague (university), not professional leagues
+          // The mergeMinorLeagueLogos function uses additive-only merging which never overwrites existing non-empty logos.
+          const isCollegeLeague = (league as string) === League.NCAAF || (league as string) === League.NCAAB || (league as string) === League.NCCABB || (league as string) === League.WNCAAB || (league as string) === League.NCAAMH || (league as string) === League.NCAAWH;
+          if (!MINOR_LEAGUES.has(league) && isCollegeLeague) {
+            const parts = activeTeam.uniqueId?.split('-') || [];
+            const abbrev = parts[1] || activeTeam.abbrev || '';
+            if (abbrev) {
+              const key = abbrev.trim().toUpperCase();
+              const logo = activeTeam.teamLogo || UniversityLogos[key] || '';
+              if (logo) {
+                minorLeagueLogos[key] = logo;
+              }
+            }
+          }
+
           activeTeam.updateDate = new Date().toISOString();
           activeTeam.isActive = true;
           // if ESPN didn't give us a logo, try our manual mapping before saving
@@ -225,6 +267,10 @@ export class TeamService {
           );
         }
         allActivesTeams.push(...savedTeams);
+        // Pass minor league logos for logo file generation
+        if (Object.keys(minorLeagueLogos).length > 0) {
+          await this.mergeMinorLeagueLogos(minorLeagueLogos);
+        }
 
         // Remove stored teams ESPN no longer lists as Division 1. Only runs
         // when ESPN returned a non-empty D1 roster (empty = outage, nothing is
@@ -969,9 +1015,13 @@ export class TeamService {
 
     for (const [id, newLogo] of newEntries.entries()) {
       const existingLogo = map.get(id);
-      if (newLogo || !existingLogo) {
-        map.set(id, newLogo);
-      }
+      // ⚠️ SÉCURITÉ: ne jamais écraser une valeur existante non vide.
+      // Cela empêcherait qu'un logo de ligue mineure (NAIA, D2, NCCAA)
+      // écrase par erreur le logo d'une ligue majeure (NCAAF, NCAAB, etc.)
+      // qui partage la même abréviation.
+      if (existingLogo && existingLogo !== '') continue;
+      // Ajouter seulement si clé absente ou valeur existante vide
+      map.set(id, newLogo || '');
     }
 
     const sortedKeys = Array.from(map.keys()).sort((a, b) =>
@@ -1172,6 +1222,60 @@ export class TeamService {
     } catch (error) {
       console.error(
         'Error generating TeamsEnum or ColorsTeamEnum file:',
+        error,
+      );
+    }
+  }
+
+  /**
+   * Merges minor-league team logos (NAIA, NCAAD2, NCCAA) into the
+   * UniversityLogos files without storing those teams in MongoDB.
+   * Pattern: additive-only — never removes existing keys.
+   */
+  async mergeMinorLeagueLogos(minorLeagueLogos: {
+    [key: string]: string;
+  }): Promise<void> {
+    try {
+      // Backend file
+      const logosPathBack = path.join(
+        process.cwd(),
+        'src/utils/UniversityLogos.ts',
+      );
+      const existingLogosBack = await this.readExistingFile(
+        'src/utils/UniversityLogos.ts',
+      );
+      const mergedLogosBack = this.mergeLogosContent(
+        existingLogosBack,
+        new Map(Object.entries(minorLeagueLogos)),
+      );
+      await fs.promises.writeFile(
+        logosPathBack,
+        `export const UniversityLogos: Record<string, string> = {\n${mergedLogosBack}\n};\n`,
+      );
+
+      // Frontend file
+      const logosPathFront = path.join(
+        process.cwd(),
+        '../frontend/constants/UniversityLogos.tsx',
+      );
+      const existingLogosFront = await this.readExistingFile(
+        '../frontend/constants/UniversityLogos.tsx',
+      );
+      const mergedLogosFront = this.mergeLogosContent(
+        existingLogosFront,
+        new Map(Object.entries(minorLeagueLogos)),
+      );
+      await fs.promises.writeFile(
+        logosPathFront,
+        `export const UniversityLogos: Record<string, string> = {\n${mergedLogosFront}\n};\n`,
+      );
+
+      console.info(
+        `[mergeMinorLeagueLogos] ${Object.keys(minorLeagueLogos).length} minor-league logo(s) merged into UniversityLogos files.`,
+      );
+    } catch (error) {
+      console.error(
+        'Error merging minor-league logos into UniversityLogos:',
         error,
       );
     }
