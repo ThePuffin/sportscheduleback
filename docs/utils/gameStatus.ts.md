@@ -16,6 +16,18 @@ disagree on whether a game is still to be resolved.
   `CANCELLED` / `CANCELED`, `POSTPONED`, plus suffixed finals such as `FINAL AET` / `FINAL PEN`.
   The regex is anchored (`^`), so a status that merely *contains* a word (`"NOT FINAL YET"`) does not
   match. Falsy input (`undefined`, `null`, `''`) → `false`.
+- **`resolveGameEndType(statusOrCandidates, league?, options?)`** — extracts a normalized extra-time
+  ending label for a **finished** game across any sport (`"OT"`, `"2OT"`, `"SO"`, `"AET"`, `"PEN"`,
+  `"11 INN"`, etc.), or `null` for regulation finals and unfinished games. Accepts a single status
+  string or a prioritized array of provider candidates (e.g. `[shortDetail, detail, name]`) so the
+  most specific token wins (`"Final/2OT"` over `"STATUS_FINAL_OT"`, `"Final/SO"` over
+  `"STATUS_FINAL"`). Live statuses (`"2nd OT"`, `"OT"`, `"In SO"`) are ignored unless `options.isFinal`
+  is `true`. When no status carries a suffix and `options.isFinal` is `true`, falls back to
+  unambiguous per-league regulation period counts (`NHL`/`PWHL`/`NCAAMH`/`NCAAWH`: 3,
+  `NBA`/`WNBA`/`WNCAAB`/`NFL`/`NCAAF`: 4, `NCAAB`: 2, `MLB`/`NCCABB`: 9). Mixed-sport (Olympics) and
+  soccer leagues are intentionally omitted from the period fallback so they rely on explicit status
+  text. Hockey period 5+ falls back to `"OT"` because regular-season shootouts and playoff 2OT share
+  the same period number when no status suffix is present.
 
 ## Why the suffixed variants matter
 

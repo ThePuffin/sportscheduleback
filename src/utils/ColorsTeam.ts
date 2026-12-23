@@ -1,7 +1,4 @@
-export const ColorsTeamEnum: Record<
-  string,
-  { color: string; backgroundColor: string }
-> = {
+export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: string }> = {
   'MLB-ARI': {
     color: '#aa182c',
     backgroundColor: '#000000',
@@ -11432,7 +11429,7 @@ export const ColorsTeamEnum: Record<
   },
   'NFL-OAK': {
     color: '#A5ACAF',
-    backgroundColor: '#000000',
+    backgroundColor: '#A5ACAF',
   },
   'NFL-PHI': {
     color: '#06424d',

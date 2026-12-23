@@ -93,6 +93,15 @@ export class Game extends Document {
   @Prop()
   gamePeriod: number;
 
+  /**
+   * Normalized ending type when a finished game went beyond regulation
+   * (e.g. `"OT"`, `"2OT"`, `"SO"`, `"AET"`, `"PEN"`, `"11 INN"`). Stored
+   * separately from `gameStatus` so terminal-status checks (`FINISHED` /
+   * `TERMINAL_GAME_STATUSES`) remain untouched across every sport.
+   */
+  @Prop()
+  gameEndType?: string;
+
   @Prop()
   seriesSummary: string;
 

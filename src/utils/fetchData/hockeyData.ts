@@ -8,6 +8,7 @@ import type {
   TeamType,
 } from '../../utils/interface/team';
 import { getTeamColors } from '../Colors';
+import { resolveGameEndType } from '../gameStatus';
 import { httpRequest } from '../httpClient';
 import { PWHLGameAPI } from '../interface/gamePWHL';
 import { capitalize, getLuminance } from '../utils';
@@ -897,6 +898,16 @@ export class HockeyData {
           homeTeamScore: isFinished ? Number(home_goal_count) : null,
           awayTeamScore: isFinished ? Number(visiting_goal_count) : null,
           gameStatus: status,
+          gameEndType: isFinished
+            ? game.shootout === '1'
+              ? 'SO'
+              : game.overtime === '1'
+                ? 'OT'
+                : (resolveGameEndType(game.game_status, League.PWHL, {
+                    isFinal: true,
+                    gamePeriod: (game as any).period,
+                  }) ?? undefined)
+            : undefined,
           league: leagueName,
           placeName: capitalize(venue_location),
           selectedTeam: homeCode === normalizePWHLCode(id),
@@ -964,6 +975,18 @@ export class HockeyData {
         scheduleHomeScore: game.homeTeam.score,
         scheduleAwayScore: game.awayTeam.score,
         scheduleLastPeriodType: game.periodDescriptor?.periodType,
+        gamePeriod: game.periodDescriptor?.number,
+        gameEndType: ['FINAL', 'OFF', 'OVER'].includes(
+          String(game.gameState || '').toUpperCase(),
+        )
+          ? game.periodDescriptor?.periodType === 'SO'
+            ? 'SO'
+            : game.periodDescriptor?.periodType === 'OT'
+              ? (game.periodDescriptor?.number ?? 0) > 4
+                ? `${game.periodDescriptor.number - 3}OT`
+                : 'OT'
+              : undefined
+          : undefined,
         seriesSummary: (game as any).seriesSummary?.seriesStatusShort,
         seriesStatus: (game as any).seriesSummary?.seriesStatusLong,
         league: leagueName,
@@ -1105,6 +1128,17 @@ export class HockeyData {
           gameStatus: gameStatus,
           gameClock: (game as any).game_clock,
           gamePeriod: (game as any).period,
+          gameEndType:
+            game.final === '1'
+              ? game.shootout === '1'
+                ? 'SO'
+                : game.overtime === '1'
+                  ? 'OT'
+                  : (resolveGameEndType(game.game_status, League.PWHL, {
+                      isFinal: true,
+                      gamePeriod: (game as any).period,
+                    }) ?? undefined)
+              : undefined,
           startTimeUTC: new Date(game.GameDateISO8601).toISOString(),
           uniqueId: game.id,
           gameDate: date,

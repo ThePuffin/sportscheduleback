@@ -19,6 +19,8 @@ export interface GameFormatted {
   scheduleHomeScore?: number;
   scheduleAwayScore?: number;
   scheduleLastPeriodType?: string;
+  gamePeriod?: number;
+  gameEndType?: string;
   arenaName: string;
   placeName: string;
   gameDate: string;

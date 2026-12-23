@@ -77,6 +77,12 @@ export class CreateGameDto {
   gameStatus: string | null;
 
   @ApiProperty({ required: false, nullable: true })
+  gamePeriod?: number;
+
+  @ApiProperty({ required: false, nullable: true })
+  gameEndType?: string;
+
+  @ApiProperty({ required: false, nullable: true })
   seriesSummary?: string;
 
   @ApiProperty({ required: false, nullable: true })

@@ -2,6 +2,7 @@ import { readableDate } from '../../utils/date';
 import { CollegeLeague, League } from '../../utils/enum';
 import { httpRequest } from '../httpClient';
 import { getTeamColors } from '../Colors';
+import { resolveGameEndType } from '../gameStatus';
 import type { ESPNTeam, TeamType } from '../interface/team';
 import { UniversityLogos } from '../UniversityLogos';
 import { capitalize, getLuminance, getCurrentSeasonYears } from '../utils';
@@ -2280,6 +2281,26 @@ const getEachTeamSchedule = async (
           gameStatus: resolveScheduleGameStatus(
             comp?.status?.type?.name || game?.status?.type?.name,
           ),
+          gamePeriod: comp?.status?.period ?? game?.status?.period,
+          gameEndType:
+            resolveGameEndType(
+              [
+                comp?.status?.type?.shortDetail,
+                comp?.status?.type?.detail,
+                comp?.status?.type?.name,
+                game?.status?.type?.shortDetail,
+                game?.status?.type?.detail,
+                game?.status?.type?.name,
+              ],
+              normalizedLeagueName.toUpperCase(),
+              {
+                isFinal:
+                  resolveScheduleGameStatus(
+                    comp?.status?.type?.name || game?.status?.type?.name,
+                  ) === 'FINISHED',
+                gamePeriod: comp?.status?.period ?? game?.status?.period,
+              },
+            ) ?? undefined,
           teamSelectedId: teamUniqueId,
           isActive,
           uniqueId: id
@@ -2441,6 +2462,20 @@ export const getESPNScores = async (
                     : statusDetail?.name || displayClockDetail || '',
                   gameClock: displayClockDetail,
                   gamePeriod: comp.status?.period,
+                  gameEndType:
+                    resolveGameEndType(
+                      [
+                        statusDetail?.shortDetail,
+                        statusDetail?.detail,
+                        statusDetail?.name,
+                        statusDetail?.description,
+                      ],
+                      normalizedLeagueName,
+                      {
+                        isFinal: isFinalDetail === true,
+                        gamePeriod: comp.status?.period,
+                      },
+                    ) ?? undefined,
                   gameStatus: isFinalDetail
                     ? 'FINISHED'
                     : statusDetail?.shortDetail || statusDetail?.description,
@@ -2519,6 +2554,23 @@ export const getESPNScores = async (
               '',
           gameClock: displayClock,
           gamePeriod: competitions.status?.period,
+          gameEndType:
+            resolveGameEndType(
+              [
+                status?.type?.shortDetail,
+                status?.shortDetail,
+                status?.type?.detail,
+                status?.detail,
+                status?.type?.name,
+                status?.name,
+                status?.description,
+              ],
+              normalizedLeagueName,
+              {
+                isFinal: isFinished === true,
+                gamePeriod: competitions.status?.period,
+              },
+            ) ?? undefined,
           gameStatus: isFinished
             ? 'FINISHED'
             : status?.type?.detail ||
@@ -2625,6 +2677,20 @@ export const getESPNGameScore = async (leagueKey: string, gameId: string) => {
       status: isFinal ? 'FINISHED' : status?.name || displayClock || '',
       gameClock: displayClock,
       gamePeriod: competition.status?.period,
+      gameEndType:
+        resolveGameEndType(
+          [
+            status?.shortDetail,
+            status?.detail,
+            status?.name,
+            status?.description,
+          ],
+          normalizedLeagueName,
+          {
+            isFinal: isFinal === true,
+            gamePeriod: competition.status?.period,
+          },
+        ) ?? undefined,
       gameStatus: isFinal ? 'FINISHED' : status?.detail || status?.shortDetail,
     };
   } catch (error) {

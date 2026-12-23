@@ -13,6 +13,7 @@ import { addHours, readableDate } from '../utils/date';
 import { CollegeLeague, League } from '../utils/enum';
 import {
   isTerminalGameStatus,
+  resolveGameEndType,
   TERMINAL_GAME_STATUSES,
 } from '../utils/gameStatus';
 import {
@@ -753,7 +754,12 @@ export class GameService {
           }
 
           // Protect game status and live info from being overwritten by null/default values
-          const fieldsToProtect = ['gameStatus', 'gameClock', 'gamePeriod'];
+          const fieldsToProtect = [
+            'gameStatus',
+            'gameClock',
+            'gamePeriod',
+            'gameEndType',
+          ];
 
           fieldsToProtect.forEach((field) => {
             if (gameDto[field] === null || gameDto[field] === undefined) {
@@ -2464,6 +2470,7 @@ export class GameService {
             awayTeamRecord?: string;
             recordSeasonType?: number;
             seriesStatus?: string;
+            gameEndType?: string;
             homeTeamId?: string;
             awayTeamId?: string;
             homeTeamShort?: string;
@@ -2484,6 +2491,7 @@ export class GameService {
                   awayTeamRecord: 1,
                   recordSeasonType: 1,
                   seriesStatus: 1,
+                  gameEndType: 1,
                   homeTeamId: 1,
                   awayTeamId: 1,
                   homeTeamShort: 1,
@@ -2501,6 +2509,7 @@ export class GameService {
                 awayTeamRecord: g?.awayTeamRecord,
                 recordSeasonType: g?.recordSeasonType,
                 seriesStatus: g?.seriesStatus,
+                gameEndType: g?.gameEndType,
                 homeTeamId: g?.homeTeamId,
                 awayTeamId: g?.awayTeamId,
                 homeTeamShort: g?.homeTeamShort,
@@ -2547,6 +2556,10 @@ export class GameService {
               fetchedPhase === undefined ||
               fetchedPhase === null ||
               (stored?.recordSeasonType ?? null) === fetchedPhase;
+            const fetchedEndType = game?.gameEndType;
+            const sameEndType =
+              !fetchedEndType ||
+              (stored?.gameEndType ?? null) === fetchedEndType;
             const sameResult =
               stored &&
               (stored.homeTeamScore ?? null) ===
@@ -2565,7 +2578,8 @@ export class GameService {
               (stored.awayTeamId ?? '') === (game?.awayTeamId ?? '') &&
               (stored.homeTeamShort ?? '') === (game?.homeTeamShort ?? '') &&
               (stored.awayTeamShort ?? '') === (game?.awayTeamShort ?? '') &&
-              samePhase;
+              samePhase &&
+              sameEndType;
             if (game?.uniqueId && sameResult) {
               skippedExisting++;
               logInsertProgress(idx + 1);
@@ -3060,7 +3074,7 @@ export class GameService {
       // eat the whole budget (see FORM_DUPLICATE_OVERFETCH).
       .limit(safeLimit * FORM_DUPLICATE_OVERFETCH)
       .select(
-        'uniqueId league homeTeamId awayTeamId homeTeamScore awayTeamScore gameStatus gamePeriod startTimeUTC teamSelectedId',
+        'uniqueId league homeTeamId awayTeamId homeTeamScore awayTeamScore gameStatus gamePeriod gameEndType startTimeUTC teamSelectedId',
       )
       .lean()
       .exec()) as unknown as Array<Partial<Game>>;
@@ -4297,6 +4311,7 @@ export class GameService {
   ) {
     const resolvedStatus = this._resolveStatus(matchedScore);
     const previousStatus = (game.gameStatus as string) || '';
+    const previousEndType = game.gameEndType;
 
     // Only update scores and game time information if the game is in progress or finished.
     // This avoids filling the database with temporary scores (e.g., 0-0) for games that are still "scheduled".
@@ -4325,6 +4340,19 @@ export class GameService {
             : game.awayTeamScore;
       game.gameClock = matchedScore.gameClock;
       game.gamePeriod = matchedScore.gamePeriod;
+
+      if (isFinalStatus) {
+        const resolvedEndType =
+          matchedScore.gameEndType ||
+          resolveGameEndType(
+            [matchedScore.gameStatus, matchedScore.status],
+            game.league,
+            { isFinal: true, gamePeriod: matchedScore.gamePeriod },
+          );
+        if (resolvedEndType) {
+          game.gameEndType = resolvedEndType;
+        }
+      }
     }
 
     // `updateDate` is rewritten on every sync; `dataChangedAt` only when a value the
@@ -4344,7 +4372,8 @@ export class GameService {
       previousPeriod !== game.gamePeriod ||
       previousHomeScore !== game.homeTeamScore ||
       previousAwayScore !== game.awayTeamScore ||
-      previousStatus !== resolvedStatus
+      previousStatus !== resolvedStatus ||
+      previousEndType !== game.gameEndType
     ) {
       game.dataChangedAt = now;
     }

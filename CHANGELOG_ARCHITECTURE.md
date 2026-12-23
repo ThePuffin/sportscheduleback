@@ -2,6 +2,32 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Added: `gameEndType` persistence for OT/SO/AET/PEN/extra-inning games across all sports
+
+Finished games that went beyond regulation now persist a dedicated optional `gameEndType` field
+(`"OT"`, `"2OT"`, `"SO"`, `"AET"`, `"PEN"`, `"11 INN"`, etc.) separately from `gameStatus`,
+preserving `gameStatus: "FINISHED"` and `TERMINAL_GAME_STATUSES` checks across every sport.
+
+- **`backend/src/utils/gameStatus.ts`** — added `resolveGameEndType()` with prioritized status
+  candidate matching (distinguishing `OT`, multi-OT, `SO`, `AET`, `PEN`, and baseball extra innings
+  `> 9`) plus an unambiguous per-league regulation period fallback when `isFinal` is true.
+- **`backend/src/utils/gameStatus.spec.ts`** — unit tests covering multi-sport status parsing,
+  candidate precedence, live/shortened-game rejection, and period fallbacks.
+- **`backend/src/games/schemas/game.schema.ts`**, **`backend/src/games/dto/create-game.dto.ts`**,
+  **`backend/src/utils/interface/game.ts`** — added optional `gameEndType` (and `gamePeriod` on DTO
+  and interface).
+- **`backend/src/utils/fetchData/espnAllData.ts`** — populated `gameEndType` in
+  `getEachTeamSchedule()`, `getESPNScores()` (detail and scoreboard paths), and `getESPNGameScore()`
+  using `[shortDetail, detail, name]`; also persisted `gamePeriod` in `getEachTeamSchedule()`.
+- **`backend/src/utils/fetchData/hockeyData.ts`** — populated `gameEndType` (distinguishing `OT`,
+  multi-OT, and `SO`) in `getNHLTeamschedule()` (from `periodDescriptor`), `getPWHLTeamschedule()`,
+  and `getPWHLScores()` (from `shootout` / `overtime` flags and `game_status` fallback).
+- **`backend/src/games/games.service.ts`** — protected `gameEndType` in `create()`, resolved and
+  saved it in `syncGameWithScore()` (tracking it for `dataChangedAt`), included it in oldies
+  `sameResult` deduplication so historical games backfill it, and selected it in
+  `findRecentFormGames()`.
+- **`backend/docs/utils/gameStatus.ts.md`** — documented `resolveGameEndType()`.
+
 ## Fixed: US in-progress games missing for users ahead of UTC (midnight–1 AM local time)
 
 A user whose local date is ahead of UTC (e.g. France at UTC+1 in winter) opened the schedule for their local day while it was still the previous day in UTC. The day views (`GET /games/date/:gameDate` and `GET /games/league-day/:gameDate`) filtered strictly on `gameDate === requestedDate`, where `today`/`tomorrow` were computed with `toISOString()` (UTC). So at 00:00–01:00 French time (23:00–00:00 UTC) the backend returned only the next UTC day's games and omitted US games still in progress (6–7 PM EST = 23:00–00:00 UTC).
