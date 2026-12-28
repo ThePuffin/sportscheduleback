@@ -663,4 +663,35 @@ describe('CronService', () => {
       (console.info as any).mockRestore();
     });
   });
+
+  describe('cron schedules metadata', () => {
+    const getCronOptions = (methodName: keyof CronService) =>
+      Reflect.getMetadata(
+        'SCHEDULE_CRON_OPTIONS',
+        CronService.prototype[methodName] as object,
+      );
+
+    it.each<[keyof CronService, string, string | undefined]>([
+      ['updateTeams', '32 10 1 * *', undefined],
+      ['updateAllGames', '11 11 1 * *', undefined],
+      ['pruneRefreshTimestamps', '6 9 * * *', 'UTC'],
+      ['refreshLeaguesOneByOne', '*/3 * * * *', undefined],
+      ['fetchAndApplyScores', '2-59/10 * * * *', undefined],
+      ['getOldGames', '0 12 * * *', undefined],
+      ['checkLeagueGamesAvailability', '7-59/12 * * * *', undefined],
+      ['refreshTeamRecordsMorning', '0 3 * * *', 'America/Los_Angeles'],
+      ['refreshTeamRecordsAfternoon', '0 9 * * *', 'America/Los_Angeles'],
+      ['finalizeFinishedSeasonRecords', '0 5 1,16 * *', 'UTC'],
+      ['purgeStaleTeams', '11 4 * * 0', 'UTC'],
+      ['monitorDiskCapacity', '0 */1 * * *', undefined],
+    ])(
+      '%s uses cronTime %s with timeZone %s',
+      (methodName, expectedCronTime, expectedTimeZone) => {
+        const options = getCronOptions(methodName);
+        expect(options).toBeDefined();
+        expect(options.cronTime).toBe(expectedCronTime);
+        expect(options.timeZone).toBe(expectedTimeZone);
+      },
+    );
+  });
 });

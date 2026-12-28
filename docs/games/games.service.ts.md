@@ -580,10 +580,12 @@ query behind the day views:
    - for **today**, the day plus yesterday's games started less than 3 h ago;
    - for **tomorrow** (when the requested date is tomorrow's UTC date **and** it is 23:00+ UTC), today's games that have already started — covers users in timezones ahead of UTC (e.g. France at UTC+1 in winter), whose local date is already the next day in UTC while US games are still in progress. The 23:00 UTC guard ensures that viewing a future date earlier in the evening (e.g. checking Dec 22 at 10 PM UTC) does not surface in-progress games from Dec 21;
    - for any other date, exactly that `gameDate`.
-4. Sort by `startTimeUTC`, then enrich each game (`_enrichGameWithTeamData`) after dropping
+4. Sort by `startTimeUTC` ascending with `uniqueId` ascending as deterministic tie-breaker, then enrich each game (`_enrichGameWithTeamData`) after dropping
    `FINISHED` games older than 12 h (the same 12-hour guard as before).
 
-`findByDateHour` groups the result by 30-minute UTC time slot (`HH:00` / `HH:30`).
+`findByDateHour` returns the flat array of enriched games sorted by `startTimeUTC` (or `[]` on an
+empty day). The frontend groups scheduled games by local hour itself, so the backend no longer
+builds 30-minute UTC time-slot buckets.
 `findByDateLeague` (added for the **past-day** view) returns the same games grouped by
 **league** instead:
 
@@ -595,7 +597,7 @@ query behind the day views:
 
 - League sections are ordered alphabetically (`localeCompare`; unknown/empty leagues fall back to
   the `OTHER` key, sorted like any other league name).
-- Games are ordered from oldest to most recent (`startTimeUTC` ascending) inside every section.
+- Games are ordered from oldest to most recent (`startTimeUTC` ascending, `uniqueId` ascending tie-breaker) inside every section.
 - There is **no favorites section**: favorite-team games stay only in their league section and the
   frontend star FAVORITES chip filters them client-side (the route takes no `favoriteTeams` param).
 
@@ -659,7 +661,7 @@ referenced by any active game is never deleted (e.g. off-season leagues).
 Collects `findUsedTeamIds()` then delegates to
 `TeamService.purgeStaleTeamsWithoutGames()`. Exposed manually via
 `POST /games/teams/purge-stale` (API key) and run weekly by
-`CronService.purgeStaleTeams()` (Sunday 4AM UTC, after a teams refresh).
+`CronService.purgeStaleTeams()` (Sunday 04:11 UTC, after a teams refresh).
 
 ### `checkLeagueGamesAvailability()`
 

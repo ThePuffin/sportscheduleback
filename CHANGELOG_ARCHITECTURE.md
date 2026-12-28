@@ -2,6 +2,40 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Fixed: Restrict generated team/logo/color file writes to local development
+
+Ensured `TeamService` never attempts to write `UniversityLogos.ts` / `.tsx`, `ColorsTeam.ts` / `.tsx`, `Teams.tsx`, or `Leagues.tsx` outside `NODE_ENV === 'development'`.
+
+- **`backend/src/teams/teams.service.ts`**:
+  - Guarded the `mergeMinorLeagueLogos()` call inside `getTeams()` with `process.env.NODE_ENV === 'development'`.
+  - Added internal `if (process.env.NODE_ENV !== 'development') return;` guards at the top of both `mergeMinorLeagueLogos()` and `generateLeaguesTeamsAndColorsFiles()` as defense in depth.
+- **`backend/src/teams/tests/teams.service.spec.ts`** — updated `generateLeaguesTeamsAndColorsFiles` test to run with `NODE_ENV = 'development'`, and added tests verifying both methods write only in development and perform no writes in production.
+- **`backend/docs/teams/teams.service.ts.md`** and **`backend/docs/utils/UniversityLogos.ts.md`** — documented the local-only `NODE_ENV === 'development'` guard.
+
+## Fixed: Cron expressions in `CronService` matching their intended schedules
+
+Corrected four 5-field cron expressions where minutes/hours had been placed in the day-of-month/month fields:
+
+- **`backend/src/cronJob/cronJob.service.ts`**:
+  - `updateTeams()`: `'32 0 10 * *'` → `'32 10 1 * *'` (1st of every month at 10:32 AM)
+  - `updateAllGames()`: `'0 1 11 11 *'` → `'11 11 1 * *'` (1st of every month at 11:11 AM)
+  - `pruneRefreshTimestamps()`: `'0 9 06 * *'` → `'6 9 * * *'` (daily at 09:06 AM UTC)
+  - `purgeStaleTeams()`: `'0 4 11 * 0'` → `'11 4 * * 0'` with `{ timeZone: 'UTC' }` (weekly on Sunday at 04:11 AM UTC)
+  - `refreshTeamRecordsMorning()`: `'0 6 * * *'` → `'0 3 * * *'` with `{ timeZone: 'America/Los_Angeles' }` (daily at 03:00 AM LA / 06:00 AM NY)
+  - `refreshTeamRecordsAfternoon()`: `'0 15 * * *'` → `'0 9 * * *'` with `{ timeZone: 'America/Los_Angeles' }` (daily at 09:00 AM LA / 12:00 PM NY)
+  - `finalizeFinishedSeasonRecords()`: added explicit `{ timeZone: 'UTC' }` to `'0 5 1,16 * *'`
+- **`backend/docs/cronJob/cronJob.service.ts.md`** — fully rewritten to match all 12 `@Cron()` schedules, explicit vs. server timezones, `isHeavyRefreshRunning` scope, reentrancy guards, `refreshLeaguesOneByOne()` frequency gating (`seasonUtils.needRefresh()`), `getOldGames()` (`12:00`, `maxYearBeforeDelete = 7`), and `purgeStaleTeams()` fail-soft order.
+- **`backend/docs/games/games.service.ts.md`** — updated `CronService.purgeStaleTeams()` schedule reference to Sunday 04:11 UTC.
+- **`backend/src/cronJob/cronJob.service.ts`** — aligned stale inline comments (`waiting for the next NY day reset`, `11:00–04:00 NY`, `maxYearBeforeDelete` 7 years, removed outdated rotation-offset claim on `fetchAndApplyScores()`).
+
+## Changed: `GET /games/hour/:gameDate` now returns a flat game array
+
+Removed the redundant 30-minute UTC time-slot grouping from `GameService.findByDateHour()`. The frontend immediately flattened the response with `Object.values(...).flat()` and regrouped scheduled games by local hour via `groupGamesByHour()`.
+
+- **`backend/src/games/games.service.ts`** — `findByDateHour()` now returns the flat enriched array from `_findEnrichedGamesForDay()` (or `[]` on an empty day). `_findEnrichedGamesForDay()` and `findByDateLeague()` now break `startTimeUTC` ties by `uniqueId` ascending (matching MongoDB lexicographical order) for deterministic game ordering.
+- **`backend/src/games/tests/games.service.spec.ts`** and **`backend/src/games/tests/games.controller.spec.ts`** — updated expectations from `{}` / `{ '19:00': mockGames }` to `[]` / `mockGames`, updated sort expectation to `{ startTimeUTC: 1, uniqueId: 1 }`, and added a tie-breaker test for `findByDateLeague`.
+- **`backend/docs/games/games.service.ts.md`** and **`backend/docs/games/games.controller.ts.md`** — updated documentation to reflect the flat array response and deterministic `uniqueId` tie-breaker.
+
 ## Added: Minor college league logo support (NAIA, NCAA D2, NCCAA) — logos only, no MongoDB storage
 
 Teams from lower-division college leagues (NAIA, NCAA D2, NCCAA) now have their logos collected and merged into `UniversityLogos.ts` / `UniversityLogos.tsx` during `POST /teams/refresh`, **without being stored in MongoDB**. This ensures their logos display correctly in the UI while keeping the database clean of non-D1 teams.

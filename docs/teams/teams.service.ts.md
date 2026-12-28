@@ -37,6 +37,11 @@ removes existing keys, and **never overwrites an existing non-empty value** (saf
 a lower-division logo cannot replace a Division 1 logo that shares the same
 abbreviation).
 
+**Local-only guard:** only runs when `process.env.NODE_ENV === 'development'`
+(checked both at the call site in `getTeams()` and inside `mergeMinorLeagueLogos()`
+itself). `generateLeaguesTeamsAndColorsFiles()` enforces the same guard internally
+in addition to its callers.
+
 Writes to both:
 - `backend/src/utils/UniversityLogos.ts`
 - `frontend/constants/UniversityLogos.tsx`

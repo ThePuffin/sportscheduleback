@@ -4490,7 +4490,7 @@ describe('GameService', () => {
       consoleSpy.mockRestore();
     });
 
-    it('findByDateHour returns {} for an empty day without calling getAllGames', async () => {
+    it('findByDateHour returns [] for an empty day without calling getAllGames', async () => {
       const consoleSpy = jest.spyOn(console, 'info').mockImplementation();
       const getAllGamesSpy = jest
         .spyOn(service, 'getAllGames')
@@ -4499,9 +4499,43 @@ describe('GameService', () => {
 
       const result = await service.findByDateHour('2026-07-01');
 
-      expect(result).toEqual({});
+      expect(result).toEqual([]);
       expect(getAllGamesSpy).not.toHaveBeenCalled();
       consoleSpy.mockRestore();
+    });
+
+    it('findByDateHour returns a flat enriched array sorted by startTimeUTC then uniqueId', async () => {
+      mockTeamService.findAll.mockResolvedValue([]);
+      mockGameModel.exec.mockResolvedValue([
+        {
+          uniqueId: 'NHL-1',
+          league: League.NHL,
+          homeTeamId: 'NHL-BOS',
+          awayTeamId: 'NHL-TOR',
+          teamSelectedId: 'NHL-BOS',
+          startTimeUTC: '2026-07-01T19:00:00.000Z',
+          gameStatus: 'FINISHED',
+        },
+        {
+          uniqueId: 'NHL-2',
+          league: League.NHL,
+          homeTeamId: 'NHL-NYR',
+          awayTeamId: 'NHL-MTL',
+          teamSelectedId: 'NHL-NYR',
+          startTimeUTC: '2026-07-01T19:00:00.000Z',
+          gameStatus: 'FINISHED',
+        },
+      ]);
+
+      const result = await service.findByDateHour('2026-07-01');
+
+      expect(Array.isArray(result)).toBe(true);
+      expect(result).toHaveLength(2);
+      expect(mockGameModel.sort).toHaveBeenCalledWith({
+        startTimeUTC: 1,
+        uniqueId: 1,
+      });
+      expect(result.map((g: any) => g.uniqueId)).toEqual(['NHL-1', 'NHL-2']);
     });
   });
 
@@ -4581,7 +4615,10 @@ describe('GameService', () => {
       expect(filter.isActive).toBe(true);
       expect(filter.league).toEqual({ $in: [League.NHL, League.NBA] });
       expect(filter.gameDate).toBe('2026-01-10');
-      expect(mockGameModel.sort).toHaveBeenCalledWith({ startTimeUTC: 1 });
+      expect(mockGameModel.sort).toHaveBeenCalledWith({
+        startTimeUTC: 1,
+        uniqueId: 1,
+      });
       expect(mockGameModel.skip).toHaveBeenCalledWith(5);
       expect(mockGameModel.limit).toHaveBeenCalledWith(25);
     });
@@ -4598,6 +4635,22 @@ describe('GameService', () => {
       expect(result).toEqual({ groups: [] });
       expect(getAllGamesSpy).not.toHaveBeenCalled();
       consoleSpy.mockRestore();
+    });
+
+    it('breaks startTimeUTC ties by uniqueId ascending inside a league', async () => {
+      mockGameModel.exec.mockResolvedValue([
+        { ...nhlGame, uniqueId: 'NHL-B', startTimeUTC: '2026-01-10T19:00:00.000Z' },
+        { ...nhlGame, uniqueId: 'NHL-A', startTimeUTC: '2026-01-10T19:00:00.000Z' },
+        { ...nhlGame, uniqueId: 'NHL-C', startTimeUTC: '2026-01-10T19:00:00.000Z' },
+      ]);
+
+      const result = await service.findByDateLeague('2026-01-10');
+
+      expect(result.groups[0].games.map((g: any) => g.uniqueId)).toEqual([
+        'NHL-A',
+        'NHL-B',
+        'NHL-C',
+      ]);
     });
   });
 

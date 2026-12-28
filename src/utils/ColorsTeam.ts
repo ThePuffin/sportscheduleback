@@ -9795,6 +9795,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
     color: '#B50000',
     backgroundColor: '#000000',
   },
+  'NCCABB-CUC': {
+    color: '#ffffff',
+    backgroundColor: '#000000',
+  },
   'NCCABB-DAB': {
     color: '#ffffff',
     backgroundColor: '#000000',
@@ -10216,6 +10220,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
     backgroundColor: '#000000',
   },
   'NCCABB-LENR': {
+    color: '#ffffff',
+    backgroundColor: '#000000',
+  },
+  'NCCABB-LEW': {
     color: '#ffffff',
     backgroundColor: '#000000',
   },
@@ -10657,6 +10665,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
   },
   'NCCABB-PSU': {
     color: '#29294a',
+    backgroundColor: '#000000',
+  },
+  'NCCABB-PUGB': {
+    color: '#ffffff',
     backgroundColor: '#000000',
   },
   'NCCABB-PUR': {
@@ -11615,6 +11627,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
     color: '#a2aaad',
     backgroundColor: '#121212',
   },
+  'NHL-LAK': {
+    color: '#ffffff',
+    backgroundColor: '#000000',
+  },
   'NHL-MIN': {
     color: '#ae122a',
     backgroundColor: '#124734',
@@ -11625,6 +11641,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
   },
   'NHL-NJ': {
     color: '#e30b2b',
+    backgroundColor: '#000000',
+  },
+  'NHL-NJD': {
+    color: '#ffffff',
     backgroundColor: '#000000',
   },
   'NHL-NSH': {
@@ -11659,6 +11679,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
     color: '#00788a',
     backgroundColor: '#070707',
   },
+  'NHL-SJS': {
+    color: '#ffffff',
+    backgroundColor: '#000000',
+  },
   'NHL-STL': {
     color: '#fdb71a',
     backgroundColor: '#0070b9',
@@ -11666,6 +11690,10 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
   'NHL-TB': {
     color: '#ffffff',
     backgroundColor: '#003e7e',
+  },
+  'NHL-TBL': {
+    color: '#ffffff',
+    backgroundColor: '#000000',
   },
   'NHL-TOR': {
     color: '#ffffff',

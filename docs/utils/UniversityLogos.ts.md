@@ -37,7 +37,9 @@ official athletics website logo URL. Leave as `''` when no logo exists.
 
 **Safety:** The `mergeLogosContent()` function in `teams.service.ts` never
 overwrites an existing non-empty value, so a lower-division logo cannot replace
-a Division 1 logo that shares the same abbreviation.
+a Division 1 logo that shares the same abbreviation. Automatic file writes from
+`mergeMinorLeagueLogos()` and `generateLeaguesTeamsAndColorsFiles()` only run
+when `process.env.NODE_ENV === 'development'`.
 
 ## Related Files
 

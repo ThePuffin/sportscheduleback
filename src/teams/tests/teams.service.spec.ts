@@ -643,7 +643,14 @@ describe('TeamService', () => {
   });
 
   describe('generateLeaguesTeamsAndColorsFiles', () => {
-    it('should execute merge and write files', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it('should execute merge and write files in development', async () => {
+      process.env.NODE_ENV = 'development';
       const mockTeams = [
         {
           uniqueId: 'NCAA-ALA',
@@ -670,6 +677,48 @@ describe('TeamService', () => {
 
       // Verify that the 6 file writes (Leagues, Teams, 2x Colors, 2x Logos) took place
       expect(fs.promises.writeFile).toHaveBeenCalledTimes(6);
+    });
+
+    it('should skip writing files outside development', async () => {
+      process.env.NODE_ENV = 'production';
+      const writeSpy = jest
+        .spyOn(fs.promises, 'writeFile')
+        .mockResolvedValue(undefined);
+
+      await service['generateLeaguesTeamsAndColorsFiles']();
+
+      expect(writeSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mergeMinorLeagueLogos', () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it('should merge logos into both UniversityLogos files in development', async () => {
+      process.env.NODE_ENV = 'development';
+      jest.spyOn(fs.promises, 'readFile').mockResolvedValue('' as never);
+      const writeSpy = jest
+        .spyOn(fs.promises, 'writeFile')
+        .mockResolvedValue(undefined);
+
+      await service.mergeMinorLeagueLogos({ TEST: 'http://logo.png' });
+
+      expect(writeSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('should skip writing UniversityLogos files outside development', async () => {
+      process.env.NODE_ENV = 'production';
+      const writeSpy = jest
+        .spyOn(fs.promises, 'writeFile')
+        .mockResolvedValue(undefined);
+
+      await service.mergeMinorLeagueLogos({ TEST: 'http://logo.png' });
+
+      expect(writeSpy).not.toHaveBeenCalled();
     });
   });
 

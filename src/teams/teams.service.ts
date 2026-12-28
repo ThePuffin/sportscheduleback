@@ -267,8 +267,11 @@ export class TeamService {
           );
         }
         allActivesTeams.push(...savedTeams);
-        // Pass minor league logos for logo file generation
-        if (Object.keys(minorLeagueLogos).length > 0) {
+        // Pass minor league logos for logo file generation (local development only)
+        if (
+          process.env.NODE_ENV === 'development' &&
+          Object.keys(minorLeagueLogos).length > 0
+        ) {
           await this.mergeMinorLeagueLogos(minorLeagueLogos);
         }
 
@@ -1075,6 +1078,9 @@ export class TeamService {
   }
 
   private async generateLeaguesTeamsAndColorsFiles() {
+    if (process.env.NODE_ENV !== 'development') {
+      return;
+    }
     try {
       // --- 1. Enums Leagues & Teams ---
       const AllLeagues = await this.findAllLeagues();
@@ -1235,6 +1241,9 @@ export class TeamService {
   async mergeMinorLeagueLogos(minorLeagueLogos: {
     [key: string]: string;
   }): Promise<void> {
+    if (process.env.NODE_ENV !== 'development') {
+      return;
+    }
     try {
       // Backend file
       const logosPathBack = path.join(

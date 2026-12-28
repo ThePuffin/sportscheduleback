@@ -773,7 +773,7 @@ export const UniversityLogos: Record<string, string> = {
   'MHU': 'https://a.espncdn.com/i/teamlogos/ncaa/500/2369.png',
   'MIA': 'https://a.espncdn.com/guid/a702d8c7-957c-8b6c-fac1-50a509a5b1a2/logos/primary_logo_on_white_color.png',
   'MIAMI': 'https://a.espncdn.com/guid/2b3657a5-caae-31a2-899a-0d09df0f7bed/logos/primary_logo_on_white_color.png',
-  'MIC': '',
+  'MIC': 'https://a.espncdn.com/guid/53a60c4f-6572-32eb-9218-77cdb1222c19/logos/default-dark.png',
   'MICH': 'https://a.espncdn.com/guid/3f4fa041-bfb1-d8d9-663b-64b40a6b2263/logos/primary_logo_on_white_color.png',
   'MID': '',
   'MIDL': '',

@@ -4777,7 +4777,9 @@ export class GameService {
       filter.gameDate = gameDate;
     }
 
-    const query = this.gameModel.find(filter).sort({ startTimeUTC: 1 });
+    const query = this.gameModel
+      .find(filter)
+      .sort({ startTimeUTC: 1, uniqueId: 1 });
 
     if (skip !== undefined) {
       query.skip(skip);
@@ -4841,26 +4843,12 @@ export class GameService {
     );
     if (filteredGames.length === 0) {
       console.info(
-        `[findByDateHour] No games found for ${gameDate}. Returning {}.`,
+        `[findByDateHour] No games found for ${gameDate}. Returning [].`,
       );
-      return {};
+      return [];
     }
 
-    const gamesByTimeSlot: { [key: string]: any[] } = {};
-    filteredGames.forEach((enrichedGame: any) => {
-      const date = new Date(enrichedGame.startTimeUTC);
-      const hours = date.getUTCHours().toString().padStart(2, '0');
-      const minutes = date.getUTCMinutes();
-      const minutesStr = minutes < 30 ? '00' : '30';
-      const timeSlot = `${hours}:${minutesStr}`;
-
-      if (!gamesByTimeSlot[timeSlot]) {
-        gamesByTimeSlot[timeSlot] = [];
-      }
-      gamesByTimeSlot[timeSlot].push(enrichedGame);
-    });
-
-    return gamesByTimeSlot;
+    return filteredGames;
   }
 
   /**
@@ -4919,9 +4907,17 @@ export class GameService {
       }
     });
 
-    const byStartTimeAsc = (gameA: any, gameB: any) =>
-      new Date(gameA.startTimeUTC).getTime() -
-      new Date(gameB.startTimeUTC).getTime();
+    const byStartTimeAsc = (gameA: any, gameB: any) => {
+      const timeDiff =
+        new Date(gameA.startTimeUTC).getTime() -
+        new Date(gameB.startTimeUTC).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      const idA = String(gameA.uniqueId ?? '');
+      const idB = String(gameB.uniqueId ?? '');
+      if (idA < idB) return -1;
+      if (idA > idB) return 1;
+      return 0;
+    };
 
     Array.from(gamesByLeague.keys())
       .sort((leagueA, leagueB) => leagueA.localeCompare(leagueB))

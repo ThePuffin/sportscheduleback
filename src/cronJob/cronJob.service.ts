@@ -50,17 +50,17 @@ export class CronService implements OnModuleInit {
     }
   }
 
-  @Cron('30 0 1 * *') // EVERY MONTH AT 0:30AM
+  @Cron('32 10 1 * *') // EVERY MONTH AT 10:32AM
   async updateTeams() {
     await this.teamService.getTeams();
   }
 
-  @Cron('0 1 1 * *') // EVERY MONTH AT 1AM
+  @Cron('11 11 1 * *') // EVERY MONTH AT 11:11AM
   async updateAllGames() {
     await this.gameService.getAllGames();
   }
 
-  @Cron('0 3 * * *', { timeZone: 'UTC' })
+  @Cron('6 9 * * *', { timeZone: 'UTC' }) // EVERY DAY AT 9:06AM UTC
   async pruneRefreshTimestamps() {
     try {
       const deletedCount =
@@ -117,7 +117,7 @@ export class CronService implements OnModuleInit {
     // List complete for today — wait for the next day's window
     if (this.rotatingLeaguesDone) {
       console.info(
-        `[Cron] League rotation: all ${leagueValues.length} leagues already refreshed today — waiting for the next 2 AM NY window.`,
+        `[Cron] League rotation: all ${leagueValues.length} leagues already refreshed today — waiting for the next NY day reset.`,
       );
       return;
     }
@@ -176,7 +176,9 @@ export class CronService implements OnModuleInit {
           .limit(2)
           .lean()
           .exec();
-        needsRefresh = await seasonUtils.needRefresh(league, { data: anyGames });
+        needsRefresh = await seasonUtils.needRefresh(league, {
+          data: anyGames,
+        });
       } else {
         needsRefresh = await seasonUtils.needRefresh(league, {
           data: gamesForLeague,
@@ -207,7 +209,7 @@ export class CronService implements OnModuleInit {
     }
   }
 
-  @Cron('2-59/10 * * * *') // EVERY 10 MINUTES, offset :02 — never same minute as the league rotation
+  @Cron('2-59/10 * * * *') // EVERY 10 MINUTES, offset :02
   async fetchAndApplyScores() {
     // Never overlap the heavy refresh cycles (league rotation / oldies):
     // two concurrent third-party + Mongo cycles is one of the blocking causes.
@@ -224,7 +226,7 @@ export class CronService implements OnModuleInit {
       );
       const hour = nyNow.getHours();
 
-      // run only between 11:00 (11am) and 02:00 (2am next day) New York time
+      // run only between 11:00 (11am) and 04:00 (4am next day) New York time
       if (!(hour >= 11 || hour < 4)) {
         return;
       }
@@ -242,7 +244,7 @@ export class CronService implements OnModuleInit {
     }
   }
 
-  @Cron('0 10 * * *') // EVERY DAY AT 10AM
+  @Cron('0 12 * * *') // EVERY DAY AT 12PM
   async getOldGames() {
     // Anti-reentrancy guard: only a single heavy oldies refresh at a time. A server
     // restart can re-trigger crons while one is already running; this flag makes sure we
@@ -377,11 +379,10 @@ export class CronService implements OnModuleInit {
    * Team records refresh — twice a day, early morning U.S. time:
    *
    * - **3:00 AM Pacific / Los Angeles** (`America/Los_Angeles`), i.e. **6:00 AM
-   *   New York** in winter and **9:00 AM New York** in summer (DST). This is the
-   *   "3 AM U.S." slot: the two U.S. coasts differ by 3 hours, so anchoring on
-   *   Los Angeles matches the intent literally, while anchoring on New York
-   *   would drift to 0 AM / 3 AM locally.
-   * - **9:00 AM Pacific / 12:00 PM New York** (winter) — a midday safety net so a
+   *   New York** year-round (both U.S. coasts observe DST on the same dates).
+   *   This is the "3 AM U.S." slot: anchoring on Los Angeles matches the intent
+   *   literally, while anchoring on New York would land on 0 AM locally.
+   * - **9:00 AM Pacific / 12:00 PM New York** — a midday safety net so a
    *   failed or throttled 3 AM run is caught the same U.S. day, after the usual
    *   evening games of the previous night have been played.
    *
@@ -391,14 +392,14 @@ export class CronService implements OnModuleInit {
    * only `team.record` (wins/losses/ties) is refreshed from the schedules.
    *
    * Guarded like the other crons: it never overlaps a heavy refresh (league
-   * rotation / oldies / score recovery) and never overlaps itself.
+   * rotation / oldies) and never overlaps itself.
    */
-  @Cron('0 6 * * *') // DAILY AT 3AM LOS ANGELES / 6AM NEW YORK (9AM NY in DST)
+  @Cron('0 3 * * *', { timeZone: 'America/Los_Angeles' }) // DAILY AT 3AM LOS ANGELES / 6AM NEW YORK
   async refreshTeamRecordsMorning() {
     await this.runTeamRecordsRefresh('3AM-PT');
   }
 
-  @Cron('0 15 * * *') // DAILY AT 9AM LOS ANGELES / 12PM NEW YORK (3PM NY in DST)
+  @Cron('0 9 * * *', { timeZone: 'America/Los_Angeles' }) // DAILY AT 9AM LOS ANGELES / 12PM NEW YORK
   async refreshTeamRecordsAfternoon() {
     await this.runTeamRecordsRefresh('9AM-PT');
   }
@@ -449,7 +450,7 @@ export class CronService implements OnModuleInit {
    * Guarded like the other crons: it never overlaps a heavy refresh (league
    * rotation / oldies / score recovery) and never overlaps itself.
    */
-  @Cron('0 5 1,16 * *') // 1ST AND 16TH OF THE MONTH AT 5AM (UTC) — ~every 15 days
+  @Cron('0 5 1,16 * *', { timeZone: 'UTC' }) // 1ST AND 16TH OF THE MONTH AT 5AM (UTC) — ~every 15 days
   async finalizeFinishedSeasonRecords() {
     if (this.isHeavyRefreshRunning) {
       console.info(
@@ -478,11 +479,11 @@ export class CronService implements OnModuleInit {
     }
   }
 
-  @Cron('0 4 * * 0') // WEEKLY ON SUNDAY AT 4AM (UTC) — cleanup old games, then purge stale teams without active games
+  @Cron('11 4 * * 0', { timeZone: 'UTC' }) // WEEKLY ON SUNDAY AT 4:11AM (UTC) — cleanup old games, then purge stale teams without active games
   async purgeStaleTeams() {
     try {
       // Retention cleanup FIRST: delete games older than `maxYearBeforeDelete`
-      // (6 years) and preseason games older than `preseasonYearsToKeep` (1
+      // (7 years) and preseason games older than `preseasonYearsToKeep` (1
       // year), plus duplicates among active games. Running it before the team
       // purge matters: removing old games can leave teams without any active
       // game, which is exactly what the stale-team purge below then collects.

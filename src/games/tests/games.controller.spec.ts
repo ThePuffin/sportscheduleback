@@ -29,7 +29,7 @@ const mockGameService = {
     .fn()
     .mockResolvedValue({ previousDate: '2024-12-01', nextDate: '2025-01-15' }),
   findByDate: jest.fn().mockResolvedValue(mockGames),
-  findByDateHour: jest.fn().mockResolvedValue({ '19:00': mockGames }),
+  findByDateHour: jest.fn().mockResolvedValue(mockGames),
   findByDateLeague: jest
     .fn()
     .mockResolvedValue({ groups: [{ key: 'NHL', games: mockGames }] }),
@@ -191,7 +191,7 @@ describe('GamesController', () => {
   });
 
   describe('findByDateHour', () => {
-    it('should return games grouped by hour for a date', async () => {
+    it('should return games for a date', async () => {
       const date = '2024-10-10';
       await controller.findByDateHour(date, undefined);
       expect(service.findByDateHour).toHaveBeenCalledWith(
