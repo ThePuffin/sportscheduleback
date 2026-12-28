@@ -2,6 +2,19 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Fixed: ESPN schedule crawl rate-limit resilience, error diagnostics, and early abort
+
+Large college league refreshes (such as `WNCAAB` with ~360 D1 teams × 3 `seasontype` requests) triggered cascading schedule failures whose real HTTP cause was hidden behind a generic `ESPN returned no complete schedule data` error, while `getTeamsSchedule()` kept hammering ESPN for every remaining team even after the refresh was already doomed to abort.
+
+- **`backend/src/utils/fetchData/espnAllData.ts`**:
+  - Extracted `fetchJsonWithDetails()` behind `fetchJsonOrNull()` (preserving `fetchJsonOrNull()`'s return contract and throttled `[ESPN] Skipping …` warning) to expose `errorReason` (HTTP status, status text, content-type, body preview), `status`, and `retryable`.
+  - Expanded `ESPN_RETRYABLE_STATUSES` to include `502`, `503`, and `504` alongside `403` and `429`, and increased linear retry backoff from `500 * (attempt + 1)` ms to `1000 * (attempt + 1)` ms (still honouring `Retry-After` and capped at 15 s).
+  - Updated `fetchESPNTeamScheduleEvents()` and the scoreboard path in `getEachTeamSchedule()` to include the HTTP failure reason (and explicit `payload missing events array` message) and attach `httpStatus` / `retryable` metadata to thrown errors.
+  - Reduced `getD1ScheduleTeamIds()` concurrency from `4` to `2`, raised `ESPN_TEAM_BATCH_DELAY_MS` from `120` ms to `300` ms, added `ESPN_SEASON_TYPE_DELAY_MS` (`100` ms) between `seasontype` calls, and added `ESPN_RATE_LIMIT_COOLDOWN_MS` (`2000` ms) before the next batch after any retryable failure.
+  - Added an early-abort threshold (`ESPN_MAX_CONSECUTIVE_TEAM_FAILURES = 5`) in `getTeamsSchedule()` so consecutive failures stop the remaining teams immediately while keeping per-team logs, reporting processed and skipped-after-abort counts in the league summary, and surfacing the first failure's message in the thrown error.
+- **`backend/src/utils/fetchData/espnAllData.spec.ts`** — added unit tests covering `503` retry, HTTP error details in `fetchESPNTeamScheduleEvents()`, missing `events` array message, and early abort after consecutive failures in `getTeamsSchedule()`.
+- **`backend/docs/utils/fetchData/espnAllData.ts.md`** — documented `fetchJsonWithDetails()`, expanded retryable statuses, updated pacing constants, and early-abort behavior.
+
 ## Fixed: Restrict generated team/logo/color file writes to local development
 
 Ensured `TeamService` never attempts to write `UniversityLogos.ts` / `.tsx`, `ColorsTeam.ts` / `.tsx`, `Teams.tsx`, or `Leagues.tsx` outside `NODE_ENV === 'development'`.

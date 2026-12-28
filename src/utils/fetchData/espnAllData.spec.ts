@@ -676,6 +676,25 @@ describe('fetchJsonOrNull', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('retries a transient 503 gateway error and returns JSON once it lifts', async () => {
+    fetchSpy
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: { get: (name) => (name === 'content-type' ? 'text/html' : null) },
+        text: () => Promise.resolve('temporarily unavailable'),
+      })
+      .mockResolvedValueOnce(jsonRes);
+
+    const result = await settle(
+      fetchJsonOrNull('https://site.api.espn.com/teams/302/schedule?seasontype=2'),
+    );
+
+    expect(result).toBe(jsonResponse);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('gives up (null) after exhausting retries on a persistent 403', async () => {
     fetchSpy.mockImplementation(() => Promise.resolve(blocked(403)));
 
@@ -794,6 +813,37 @@ describe('fetchESPNTeamScheduleEvents pagination', () => {
         'https://site.api.espn.com/teams/302/schedule?seasontype=2',
       ),
     ).rejects.toThrow('pagination made no progress');
+  });
+
+  it('surfaces the HTTP status and body preview when ESPN returns a non-JSON error', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(global, 'fetch').mockImplementation(async () =>
+      new Response('<HTML>Access Denied</HTML>', {
+        status: 404,
+        statusText: 'Not Found',
+        headers: { 'content-type': 'text/html' },
+      }),
+    );
+
+    await expect(
+      fetchESPNTeamScheduleEvents(
+        'https://site.api.espn.com/teams/302/schedule?seasontype=2',
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('HTTP 404 Not Found non-JSON (text/html)'),
+      httpStatus: 404,
+      retryable: false,
+    });
+  });
+
+  it('explains when a JSON schedule payload is missing the events array', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(response({ unexpected: [] }));
+
+    await expect(
+      fetchESPNTeamScheduleEvents(
+        'https://site.api.espn.com/teams/302/schedule?seasontype=2',
+      ),
+    ).rejects.toThrow('payload missing events array');
   });
 });
 
@@ -989,6 +1039,56 @@ describe('isD1Groups', () => {
       expect(
         fetchSpy.mock.calls.filter(([url]) => String(url).includes('/schedule?')),
       ).toHaveLength(1);
+    });
+
+    it('stops early after consecutive team schedule failures and reports the first error', async () => {
+      const errorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const infoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => undefined);
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(
+        async (input) => {
+          const url = String(input);
+          if (url.includes('/schedule?')) {
+            return new Response('not found', {
+              status: 404,
+              statusText: 'Not Found',
+              headers: { 'content-type': 'text/html' },
+            });
+          }
+          return new Response(
+            JSON.stringify({ team: { groups: { parent: { id: '50' } } } }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+      );
+
+      const teams = Array.from({ length: 8 }, (_, index) => ({
+        id: String(99500 + index),
+        abbrev: `T${index}`,
+        uniqueId: `NCAAB-T${index}`,
+        label: `Team ${index}`,
+      }));
+
+      await expect(
+        getTeamsSchedule(teams, 'NCAAB', {}, true),
+      ).rejects.toThrow(/2 remaining team\(s\) skipped after early abort.*HTTP 404 Not Found/);
+
+      // Batch size is 2: batches 1, 2, 3 (6 teams) run before consecutive
+      // failures reach 5 and abort; batch 4 (2 teams) is skipped.
+      expect(
+        fetchSpy.mock.calls.filter(([url]) => String(url).includes('/schedule?')),
+      ).toHaveLength(6);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('stopping early and skipping 2 remaining team(s)'),
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.stringContaining('fetched schedules for 6 team(s) (2 skipped after early abort)'),
+      );
     });
 
     it('keeps a game whose only D1 side is the crawled team (opponent unknown to both ESPN sources)', async () => {

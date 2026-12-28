@@ -68,10 +68,14 @@ const ESPN_FETCH_TIMEOUT_MS = 15000;
 // device; without this short cache, N devices = N upstream calls per poll.
 const ESPN_LIVE_SCORE_CACHE_TTL_MS = 15000;
 
-// Small pacing gap between per-team batches in getTeamsSchedule(): without it
-// the oldies crawl fires hundreds of team-schedule requests back-to-back and
-// ESPN's Akamai edge starts answering with transient 403 "Access Denied" pages.
-const ESPN_TEAM_BATCH_DELAY_MS = 120;
+// Small pacing gap between per-team batches in getTeamsSchedule() and
+// getD1ScheduleTeamIds(): without it large college crawls (e.g. WNCAAB with
+// ~360 D1 teams × 3 season types) fire hundreds of requests back-to-back and
+// ESPN's Akamai edge starts answering with transient 403/429 blocks.
+const ESPN_TEAM_BATCH_DELAY_MS = 300;
+const ESPN_SEASON_TYPE_DELAY_MS = 100;
+const ESPN_RATE_LIMIT_COOLDOWN_MS = 2000;
+const ESPN_MAX_CONSECUTIVE_TEAM_FAILURES = 5;
 const ESPN_TEAM_SCHEDULE_PAGE_SIZE = 1000;
 const ESPN_TEAM_SCHEDULE_MAX_PAGES = 100;
 
@@ -110,7 +114,7 @@ const fetchWithRetry = async (url: string, retries = 1) =>
 // real "not found". We therefore treat 403 exactly like 429: back off and retry
 // a couple of times before giving up, so a momentary block no longer silently
 // drops a whole team's games.
-const ESPN_RETRYABLE_STATUSES = new Set([403, 429]);
+const ESPN_RETRYABLE_STATUSES = new Set([403, 429, 502, 503, 504]);
 const ESPN_MAX_RETRIES = 2;
 
 // Throttle the "Skipping" warning so a big crawl that really is blocked logs the
@@ -118,36 +122,62 @@ const ESPN_MAX_RETRIES = 2;
 let espnSkipCount = 0;
 const ESPN_SKIP_LOG_EVERY = 25;
 
-export const fetchJsonOrNull = async (url: string): Promise<any> => {
+type ESPNJsonFetchResult = {
+  data: any | null;
+  errorReason?: string;
+  status?: number;
+  retryable?: boolean;
+};
+
+const buildESPNErrorWithDetails = (
+  message: string,
+  details?: Pick<ESPNJsonFetchResult, 'status' | 'retryable'>,
+): Error => {
+  const error = new Error(message) as Error & {
+    httpStatus?: number;
+    retryable?: boolean;
+  };
+  if (details?.status !== undefined) error.httpStatus = details.status;
+  if (details?.retryable !== undefined) error.retryable = details.retryable;
+  return error;
+};
+
+const fetchJsonWithDetails = async (
+  url: string,
+): Promise<ESPNJsonFetchResult> => {
   let res = await fetchWithRetry(url);
 
   for (let attempt = 0; attempt < ESPN_MAX_RETRIES; attempt++) {
     const ct = res.headers.get('content-type') || '';
     if (res.ok && ct.includes('json')) {
-      return res.json();
+      return { data: await res.json() };
     }
     if (!ESPN_RETRYABLE_STATUSES.has(res.status)) {
       break;
     }
 
-    // Rate-limited / bot-blocked: honour Retry-After when present, else a short
-    // exponential backoff. Cap the wait so a stubborn block can't stall the run.
+    // Rate-limited / bot-blocked / transient gateway error: honour Retry-After
+    // when present, else a short linear backoff. Cap the wait so a stubborn
+    // block can't stall the run.
     const retryAfter = res.headers.get('retry-after');
     const ms =
       retryAfter && !Number.isNaN(Number(retryAfter))
         ? Number(retryAfter) * 1000
-        : 500 * (attempt + 1);
+        : 1000 * (attempt + 1);
     await new Promise((resolve) => setTimeout(resolve, Math.min(ms, 15000)));
     res = await fetchWithRetry(url);
   }
 
   const ct = res.headers.get('content-type') || '';
   if (res.ok && ct.includes('json')) {
-    return res.json();
+    return { data: await res.json() };
   }
 
   const body = await res.text().catch(() => '');
   const snippet = body.slice(0, 160).replace(/\s+/g, ' ');
+  const errorReason =
+    `HTTP ${res.status} ${res.statusText} ${ct ? 'non-JSON (' + ct + ')' : 'non-JSON'}` +
+    (snippet ? ` — body preview: ${snippet}` : '');
   espnSkipCount++;
   if (espnSkipCount === 1 || espnSkipCount % ESPN_SKIP_LOG_EVERY === 0) {
     console.warn(
@@ -157,7 +187,17 @@ export const fetchJsonOrNull = async (url: string): Promise<any> => {
           : ''),
     );
   }
-  return null;
+  return {
+    data: null,
+    errorReason,
+    status: res.status,
+    retryable: ESPN_RETRYABLE_STATUSES.has(res.status),
+  };
+};
+
+export const fetchJsonOrNull = async (url: string): Promise<any> => {
+  const { data } = await fetchJsonWithDetails(url);
+  return data;
 };
 
 const getNextTeamSchedulePageUrl = (
@@ -247,10 +287,18 @@ export const fetchESPNTeamScheduleEvents = async (
     }
 
     const pageUrl = nextUrl;
-    const data = await fetchJsonOrNull(pageUrl);
-    if (!data || !Array.isArray(data.events)) {
+    const { data, errorReason, status, retryable } =
+      await fetchJsonWithDetails(pageUrl);
+    if (!data) {
+      throw buildESPNErrorWithDetails(
+        `ESPN returned no complete schedule data for ${pageUrl}` +
+          (errorReason ? ` (${errorReason}).` : '.'),
+        { status, retryable },
+      );
+    }
+    if (!Array.isArray(data.events)) {
       throw new Error(
-        `ESPN returned no complete schedule data for ${pageUrl}.`,
+        `ESPN returned no complete schedule data for ${pageUrl} (payload missing events array).`,
       );
     }
 
@@ -1444,7 +1492,7 @@ const getD1ScheduleTeamIds = async (
 
   const d1TeamIds = new Set<string>();
   const nonD1Teams: TeamType[] = [];
-  const concurrencyLimit = 4;
+  const concurrencyLimit = 2;
 
   for (let start = 0; start < teams.length; start += concurrencyLimit) {
     if (start > 0) {
@@ -1846,6 +1894,9 @@ export const getTeamsSchedule = async (
       ? activeTeams
       : activeTeams.filter((team) => d1TeamIds.has(String(team.id)));
   const scheduleErrors: unknown[] = [];
+  let consecutiveFailures = 0;
+  let processedTeamCount = 0;
+  let abortedEarly = false;
 
   if (d1TeamIds) {
     for (const team of activeTeams) {
@@ -1858,19 +1909,26 @@ export const getTeamsSchedule = async (
     }
   }
 
+  let cooldownNextBatch = false;
   for (let start = 0; start < teamsToFetch.length; start += concurrencyLimit) {
     // Pace the crawl: a short gap between batches keeps ESPN's Akamai edge from
-    // rate-limiting / bot-blocking us (transient 403 "Access Denied" pages) when
-    // the oldies recovery fires hundreds of team-schedule calls in a row.
-    if (start > 0 && ESPN_TEAM_BATCH_DELAY_MS > 0) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, ESPN_TEAM_BATCH_DELAY_MS),
-      );
+    // rate-limiting / bot-blocking us (transient 403/429 pages) on large
+    // college leagues or oldies crawls. Back off longer after a retryable block.
+    if (start > 0) {
+      const delayMs = cooldownNextBatch
+        ? ESPN_RATE_LIMIT_COOLDOWN_MS
+        : ESPN_TEAM_BATCH_DELAY_MS;
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
+    cooldownNextBatch = false;
     const batch = teamsToFetch.slice(start, start + concurrencyLimit);
+    const batchResults: Array<{ failed: boolean; retryable: boolean }> = [];
     await Promise.all(
       batch.map(async ({ id, abbrev, uniqueId, label }) => {
         const leagueID = `${uniqueId}`;
+        processedTeamCount++;
         try {
           const teamGames = await getEachTeamSchedule(
             {
@@ -1887,12 +1945,17 @@ export const getTeamsSchedule = async (
             d1Diagnostics,
           );
           allGames[leagueID] = teamGames;
+          batchResults.push({ failed: false, retryable: false });
           console.info(
             `[Schedule] ${leagueName} ${label || uniqueId}: ${teamGames.length} game(s) fetched.`,
           );
         } catch (error) {
           scheduleErrors.push(error);
           allGames[leagueID] = [];
+          const retryable = Boolean(
+            (error as { retryable?: boolean })?.retryable,
+          );
+          batchResults.push({ failed: true, retryable });
           console.error(
             `[Schedule] ${leagueName} ${label || uniqueId}: schedule fetch failed; league refresh will be aborted.`,
             error,
@@ -1903,6 +1966,23 @@ export const getTeamsSchedule = async (
         }
       }),
     );
+
+    if (batchResults.some((result) => result.retryable)) {
+      cooldownNextBatch = true;
+    }
+    for (const result of batchResults) {
+      consecutiveFailures = result.failed ? consecutiveFailures + 1 : 0;
+    }
+    if (consecutiveFailures >= ESPN_MAX_CONSECUTIVE_TEAM_FAILURES) {
+      const remainingCount = teamsToFetch.length - (start + batch.length);
+      if (remainingCount > 0) {
+        abortedEarly = true;
+        console.error(
+          `[Schedule] ${leagueName}: ${consecutiveFailures} consecutive team schedule failure(s); stopping early and skipping ${remainingCount} remaining team(s) to avoid hammering ESPN.`,
+        );
+      }
+      break;
+    }
   }
 
   // Normalize records independently for preseason, regular season, and playoffs.
@@ -1916,8 +1996,15 @@ export const getTeamsSchedule = async (
         : game?.uniqueId,
     ),
   );
+  const skippedAfterAbort = abortedEarly
+    ? teamsToFetch.length - processedTeamCount
+    : 0;
   console.info(
-    `[Schedule] ${leagueName}: fetched schedules for ${teamsToFetch.length} team(s), ${distinctGames.size} distinct game(s) across those schedules.` +
+    `[Schedule] ${leagueName}: fetched schedules for ${processedTeamCount} team(s)` +
+      (skippedAfterAbort > 0
+        ? ` (${skippedAfterAbort} skipped after early abort)`
+        : '') +
+      `, ${distinctGames.size} distinct game(s) across those schedules.` +
       (scheduleErrors.length
         ? ` ${scheduleErrors.length} team schedule request(s) failed; league refresh aborted.`
         : ''),
@@ -1956,8 +2043,16 @@ export const getTeamsSchedule = async (
     );
   }
   if (scheduleErrors.length > 0) {
+    const firstErrorMessage =
+      scheduleErrors[0] instanceof Error
+        ? scheduleErrors[0].message
+        : String(scheduleErrors[0]);
     throw new Error(
-      `[Schedule] ${leagueName}: ${scheduleErrors.length} team schedule request(s) failed; refusing to return a partial league schedule.`,
+      `[Schedule] ${leagueName}: ${scheduleErrors.length} team schedule request(s) failed` +
+        (skippedAfterAbort > 0
+          ? ` (${skippedAfterAbort} remaining team(s) skipped after early abort)`
+          : '') +
+        `; refusing to return a partial league schedule. First error: ${firstErrorMessage}`,
     );
   }
   return allGames;
@@ -2029,10 +2124,13 @@ const getEachTeamSchedule = async (
             let hasMore = true;
             while (hasMore) {
               const url = `${espnAPI}${sport}/${league}/scoreboard?dates=${year}&limit=1000&page=${page}`;
-              const data = await fetchJsonOrNull(url);
+              const { data, errorReason, status, retryable } =
+                await fetchJsonWithDetails(url);
               if (!data) {
-                throw new Error(
-                  `ESPN returned no schedule data for ${teamUniqueId} in season ${year}.`,
+                throw buildESPNErrorWithDetails(
+                  `ESPN returned no schedule data for ${teamUniqueId} in season ${year}` +
+                    (errorReason ? ` (${errorReason}).` : '.'),
+                  { status, retryable },
                 );
               }
               if (!Array.isArray(data.events)) {
@@ -2075,7 +2173,13 @@ const getEachTeamSchedule = async (
         games = [];
         const seasonTypes = [1, 2, 3];
 
-        for (const type of seasonTypes) {
+        for (let typeIndex = 0; typeIndex < seasonTypes.length; typeIndex++) {
+          const type = seasonTypes[typeIndex];
+          if (typeIndex > 0 && ESPN_SEASON_TYPE_DELAY_MS > 0) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, ESPN_SEASON_TYPE_DELAY_MS),
+            );
+          }
           try {
             const seasonParam = season ? `&season=${season}` : '';
             const link = `${baseUrl}?seasontype=${type}${seasonParam}`;
