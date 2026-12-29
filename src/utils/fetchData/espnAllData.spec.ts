@@ -3,6 +3,7 @@ import {
   extractCompetitorRecord,
   fetchESPNTeamScheduleEvents,
   fetchJsonOrNull,
+  getESPNScores,
   getESPNTeamLogo,
   getOlympicTeamLogo,
   getOlympicSeasonTeams,
@@ -2084,5 +2085,100 @@ describe('isD1ScheduleTeam', () => {
     expect(await isD1ScheduleTeam('NCAAF', '99701')).toBe(true);
     expect(await isD1ScheduleTeam('NCAAF', '99701')).toBe(true);
     expect(console.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getESPNScores', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('does not force an in-progress game older than 3 hours to FINISHED', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-29T05:00:00Z'));
+
+    const fourHoursAgo = '2026-12-29T01:00:00Z';
+    jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/scoreboard')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                id: '401999999',
+                date: fourHoursAgo,
+                competitions: [
+                  {
+                    status: {
+                      displayClock: '02:15',
+                      period: 4,
+                      type: {
+                        name: 'STATUS_IN_PROGRESS',
+                        state: 'in',
+                        completed: false,
+                        shortDetail: '2:15 - 4th',
+                        detail: '2:15 - 4th Quarter',
+                      },
+                    },
+                    competitors: [],
+                  },
+                ],
+              },
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/summary?event=401999999')) {
+        return new Response(
+          JSON.stringify({
+            header: {
+              competitions: [
+                {
+                  status: {
+                    displayClock: '02:15',
+                    period: 4,
+                    type: {
+                      name: 'STATUS_IN_PROGRESS',
+                      state: 'in',
+                      completed: false,
+                      shortDetail: '2:15 - 4th',
+                      detail: '2:15 - 4th Quarter',
+                    },
+                  },
+                  competitors: [
+                    {
+                      homeAway: 'home',
+                      score: '24',
+                      team: { abbreviation: 'KC', id: '12' },
+                    },
+                    {
+                      homeAway: 'away',
+                      score: '21',
+                      team: { abbreviation: 'BUF', id: '2' },
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    const scores = await getESPNScores('NFL', '2026-12-29');
+
+    expect(scores).toHaveLength(1);
+    expect(scores[0]).toMatchObject({
+      uniqueId: '401999999',
+      homeTeamScore: 24,
+      awayTeamScore: 21,
+      isFinal: false,
+      status: 'STATUS_IN_PROGRESS',
+      gameStatus: '2:15 - 4th',
+    });
   });
 });

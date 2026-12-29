@@ -18,7 +18,8 @@ Runs all scheduled background jobs for refreshing teams, games, scores, and team
 
 - `isHeavyRefreshRunning` (getter) is `true` while `isRotatingLeagueInProgress || isFetchingOldiesInProgress`. It does **not** include `gameService.isScoreRecoveryRunning`.
 - Jobs guarded by `isHeavyRefreshRunning`: `fetchAndApplyScores()`, `checkLeagueGamesAvailability()`, `refreshTeamRecordsMorning()`, `refreshTeamRecordsAfternoon()`, and `finalizeFinishedSeasonRecords()`.
-- `refreshLeaguesOneByOne()` checks `this.gameService.isScoreRecoveryRunning` (postponing without consuming the slot) and `this.isRotatingLeagueInProgress` (skipping the tick).
+- `fetchAndApplyScores()` checks the `America/New_York` window (`11:00–03:59`) **first** (clearing any stale pending flag outside that window). When blocked by `isRotatingLeagueInProgress`, it sets `isScoreRefreshPending = true` instead of dropping the tick.
+- `refreshLeaguesOneByOne()` checks `this.gameService.isScoreRecoveryRunning` (postponing without consuming the slot), `this.isRotatingLeagueInProgress` (skipping the tick), and `this.isScoreRefreshPending` (yielding the tick to `fetchAndApplyScores()` without consuming the slot). When a rotating league finishes (`finally`), any `isScoreRefreshPending` tick runs immediately — keeping zero overlap while preventing score-refresh starvation.
 - `getOldGames()` uses `isFetchingOldiesInProgress`; `refreshTeamRecords*()` use `isRefreshingTeamRecords`; `finalizeFinishedSeasonRecords()` uses `isFinalizingSeasonRecords` (all released in `finally`).
 - `updateTeams()`, `updateAllGames()`, `pruneRefreshTimestamps()`, `purgeStaleTeams()`, and `monitorDiskCapacity()` have **no** `isHeavyRefreshRunning` guard.
 
@@ -53,9 +54,11 @@ Runs daily at **09:06 UTC** (`6 9 * * *`, `timeZone: 'UTC'`). `RefreshTimestampS
 Replaces the former six fixed daily per-league crons:
 
 - Ticks every 3 minutes (`*/3 * * * *`), but returns immediately when `America/New_York` hour is in `[4, 11)`.
+- Excludes logo-only minor college leagues (`LOGO_ONLY_LEAGUES`: `NAIA`, `NCAAD2`, `NCAAD3`, `NCCAA`, `USCAA`, `NJCAA`) because their games and teams are not stored in MongoDB.
 - Resets `rotatingLeagueCursor = 0` and `rotatingLeaguesDone = false` when the NY calendar date (`dayKey`) changes (or after a server restart).
-- Once all entries of `League` have been walked for the day, ticks are no-ops until the next NY day.
 - If `gameService.isScoreRecoveryRunning` is `true`, the tick is postponed **without consuming the slot**.
+- If `isScoreRefreshPending` is `true`, yields the tick to `fetchAndApplyScores()` **without consuming the slot** (and also flushes any pending score refresh right after a rotating league finishes in `finally`).
+- Once all stored entries of `League` have been walked for the day, ticks are no-ops until the next NY day.
 - Consumes the slot (`rotatingLeagueCursor += 1`) **before** awaiting, so a slow fetch never double-runs the same league.
 - Queries active games for the next 7 days (falling back to the latest 2 active games if none exist) and calls `seasonUtils.needRefresh(league, ...)`:
   - Playoffs: every day

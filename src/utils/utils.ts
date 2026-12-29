@@ -390,8 +390,8 @@ export const needRefresh = async (leagueName: string, games) => {
   const keys = Object.keys(games);
   if (keys.length === 0) return true;
   const firstkey = keys[0];
-  const firstGame = games[firstkey][0];
-  if (!firstGame.updateDate) return true;
+  const firstGame = games[firstkey]?.[0];
+  if (!firstGame || !firstGame.updateDate) return true;
   const now = new Date();
   const lastRefresh = new Date(firstGame.updateDate || '2025-01-01');
 

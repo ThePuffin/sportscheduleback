@@ -2470,10 +2470,6 @@ export const getESPNScores = async (
         const status = competitions.status?.type || competitions.status;
         const displayClock = competitions.status?.displayClock || '';
 
-        const now = new Date();
-        const threeHoursAgo = new Date(now.getTime() - 3 * 60 * 60 * 1000);
-        const eventStart = ev.date ? new Date(ev.date) : null;
-
         const statusIndicatesFinished =
           status?.completed === true ||
           status?.state === 'post' ||
@@ -2482,8 +2478,7 @@ export const getESPNScores = async (
           (typeof displayClock === 'string' &&
             /final|completed/i.test(displayClock));
 
-        const startedLongAgo = eventStart ? eventStart <= threeHoursAgo : false;
-        const isFinished = statusIndicatesFinished || startedLongAgo;
+        const isFinished = statusIndicatesFinished;
 
         // If not finished, try to fetch a boxscore/summary link (sometimes scores are available even if status not final)
         if (!isFinished) {
@@ -2531,8 +2526,7 @@ export const getESPNScores = async (
                     )) ||
                   (typeof displayClockDetail === 'string' &&
                     /final|completed/i.test(displayClockDetail));
-                const isFinalDetail =
-                  statusIndicatesFinishedDetail || startedLongAgo;
+                const isFinalDetail = statusIndicatesFinishedDetail;
                 if (homeScore === null && awayScore === null) return null;
                 const id =
                   ev.id || j.id || (comp.id || Math.random()).toString();

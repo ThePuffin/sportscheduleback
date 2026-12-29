@@ -4917,4 +4917,31 @@ describe('GameService', () => {
       );
     });
   });
+
+  describe('fetchGamesForLiveScoreUpdate', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('defaults to hours=0 so games started less than 2 hours ago are included', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-29T05:00:00.000Z'));
+
+      mockGameModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.fetchGamesForLiveScoreUpdate();
+
+      expect(mockGameModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isActive: true,
+          startTimeUTC: expect.objectContaining({
+            $lte: '2026-12-29T05:00:00.000Z',
+          }),
+        }),
+      );
+    });
+  });
 });

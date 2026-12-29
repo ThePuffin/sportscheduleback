@@ -2,6 +2,17 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Fixed: Score refresh starvation, 2-hour start delay, and premature 3-hour `FINISHED` cutoff
+
+Live scores stopped updating in early evening (~19:00 FR / 13:00 NY) and early morning (~06:00 FR / 00:00 NY) due to three compounding issues: `refreshLeaguesOneByOne()` resetting at midnight NY (and resuming after the 4–11 AM NY suspension) and starving `fetchAndApplyScores()` via `isHeavyRefreshRunning`, `fetchGamesForLiveScoreUpdate(2)` ignoring games started less than 2 hours ago, and `getESPNScores()` forcing games older than 3 hours to `FINISHED`.
+
+- **`backend/src/utils/fetchData/espnAllData.ts`** — removed the `threeHoursAgo` / `startedLongAgo` auto-final heuristic in `getESPNScores()` (both scoreboard and detail paths), so a game is marked `isFinal` / `FINISHED` only when ESPN reports completion.
+- **`backend/src/games/games.service.ts`** — changed `fetchGamesForLiveScoreUpdate()` default and `fetchGamesScores()` call from `hours = 2` to `hours = 0`, so active non-terminal games are refreshed as soon as they start.
+- **`backend/src/utils/enum.ts` & `backend/src/teams/teams.service.ts`** — exported shared `LOGO_ONLY_LEAGUES` (`NAIA`, `NCAAD2`, `NCAAD3`, `NCCAA`, `USCAA`, `NJCAA`) and reused it in `TeamService`.
+- **`backend/src/utils/utils.ts`** — guarded `needRefresh()` against empty bucket arrays (`games[firstkey]?.[0]`) so empty results return `true` instead of throwing a `TypeError`.
+- **`backend/src/cronJob/cronJob.service.ts`** — excluded `LOGO_ONLY_LEAGUES` from `refreshLeaguesOneByOne()`, moved the NY-hour check in `fetchAndApplyScores()` ahead of `isHeavyRefreshRunning`, and added `isScoreRefreshPending` so a score tick skipped during league rotation runs right after the active league finishes (or on the next rotation tick without consuming a slot), preventing starvation while preserving zero overlap.
+- **Tests & Docs** — added unit tests in `espnAllData.spec.ts`, `utils.spec.ts`, `cronJob.service.spec.ts`, and `games.service.spec.ts`; updated `cronJob.service.ts.md`, `games.service.ts.md`, `utils.ts.md`, and `espnAllData.ts.md`.
+
 ## Fixed: ESPN schedule crawl rate-limit resilience, error diagnostics, and early abort
 
 Large college league refreshes (such as `WNCAAB` with ~360 D1 teams × 3 `seasontype` requests) triggered cascading schedule failures whose real HTTP cause was hidden behind a generic `ESPN returned no complete schedule data` error, while `getTeamsSchedule()` kept hammering ESPN for every remaining team even after the refresh was already doomed to abort.

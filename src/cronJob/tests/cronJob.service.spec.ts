@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { GameService } from '../../games/games.service';
 import { RefreshTimestampService } from '../../games/refresh-timestamps.service';
 import { TeamService } from '../../teams/teams.service';
-import { League } from '../../utils/enum';
+import { League, LOGO_ONLY_LEAGUES } from '../../utils/enum';
 import * as utils from '../../utils/utils';
 import { CronService } from '../cronJob.service';
 
@@ -371,6 +371,7 @@ describe('CronService', () => {
       (service as any).rotatingLeagueCursor = 0;
       (service as any).rotatingLeaguesDone = false;
       (service as any).isRotatingLeagueInProgress = false;
+      (service as any).isScoreRefreshPending = false;
       mockGameService.isScoreRecoveryRunning = false;
     });
 
@@ -485,12 +486,17 @@ describe('CronService', () => {
       const playoffsSpy = jest
         .spyOn(utils.seasonUtils, 'isPlayoffsPeriod')
         .mockResolvedValue(false);
-      const total = Object.values(League).length;
+      const total = Object.values(League).filter(
+        (league) => !LOGO_ONLY_LEAGUES.has(league),
+      ).length;
 
       for (let i = 0; i < total; i++) {
         await service.refreshLeaguesOneByOne();
       }
       expect(mockGameService.getLeagueGames).toHaveBeenCalledTimes(total);
+      for (const call of mockGameService.getLeagueGames.mock.calls) {
+        expect(LOGO_ONLY_LEAGUES.has(call[0].league)).toBe(false);
+      }
 
       // Same day, during the 4 AM-11 AM NY suspension → idle
       jest.setSystemTime(new Date('2026-09-13T14:00:00Z'));
@@ -534,15 +540,67 @@ describe('CronService', () => {
     });
 
     it('skips the fast crons while the rotation is running (no overlap)', async () => {
+      jest.useFakeTimers();
+      // 05:00Z = 00:00 America/New_York (EST) — inside active score window
+      jest.setSystemTime(new Date('2026-12-29T05:00:00Z'));
       (service as any).isRotatingLeagueInProgress = true;
 
       await service.fetchAndApplyScores();
       expect(mockGameService.fetchGamesScores).not.toHaveBeenCalled();
+      expect((service as any).isScoreRefreshPending).toBe(true);
 
       await service.checkLeagueGamesAvailability();
       expect(mockGameService.getLeagueGames).not.toHaveBeenCalled();
 
       (service as any).isRotatingLeagueInProgress = false;
+    });
+
+    it('runs a queued score refresh right after the current rotating league finishes', async () => {
+      jest.useFakeTimers();
+      // 05:00Z = 00:00 America/New_York (EST) — inside active score & rotation window
+      jest.setSystemTime(new Date('2026-12-29T05:00:00Z'));
+      const needRefreshSpy = jest
+        .spyOn(utils.seasonUtils, 'needRefresh')
+        .mockResolvedValue(true);
+
+      mockGameService.getLeagueGames.mockImplementationOnce(async () => {
+        // Simulate a score tick arriving mid-rotation
+        await service.fetchAndApplyScores();
+      });
+
+      await service.refreshLeaguesOneByOne();
+
+      expect(mockGameService.getLeagueGames).toHaveBeenCalledTimes(1);
+      expect(mockGameService.fetchGamesScores).toHaveBeenCalledTimes(1);
+      expect((service as any).isScoreRefreshPending).toBe(false);
+
+      needRefreshSpy.mockRestore();
+    });
+
+    it('yields the next rotation tick to a pending score refresh without consuming a slot', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-29T05:00:00Z'));
+      (service as any).isScoreRefreshPending = true;
+
+      await service.refreshLeaguesOneByOne();
+
+      expect(mockGameService.fetchGamesScores).toHaveBeenCalledTimes(1);
+      expect(mockGameService.getLeagueGames).not.toHaveBeenCalled();
+      expect((service as any).rotatingLeagueCursor).toBe(0);
+      expect((service as any).isScoreRefreshPending).toBe(false);
+    });
+
+    it('does not queue a score refresh outside the active NY window', async () => {
+      jest.useFakeTimers();
+      // 12:00Z = 07:00 America/New_York (EST) — outside active score window
+      jest.setSystemTime(new Date('2026-12-29T12:00:00Z'));
+      (service as any).isRotatingLeagueInProgress = true;
+      (service as any).isScoreRefreshPending = true;
+
+      await service.fetchAndApplyScores();
+
+      expect(mockGameService.fetchGamesScores).not.toHaveBeenCalled();
+      expect((service as any).isScoreRefreshPending).toBe(false);
     });
   });
 

@@ -3705,8 +3705,8 @@ export class GameService {
     return gamesWithoutScores;
   }
 
-  async fetchGamesForLiveScoreUpdate(hours = 2): Promise<Game[]> {
-    // Upper bound: started at least `hours` ago (default: 2 hours).
+  async fetchGamesForLiveScoreUpdate(hours = 0): Promise<Game[]> {
+    // Upper bound: started at least `hours` ago (default: 0, i.e. any game already started).
     const hoursAgo = new Date();
     hoursAgo.setHours(hoursAgo.getHours() - hours);
 
@@ -3777,7 +3777,7 @@ export class GameService {
     this.isFetchingScores = true;
     try {
       console.info('[fetchGamesScores] Starting score recovery cycle...');
-      const gamesToProcess = await this.fetchGamesForLiveScoreUpdate(2);
+      const gamesToProcess = await this.fetchGamesForLiveScoreUpdate(0);
 
       const postponedGamesLeagues = new Set<string>();
 

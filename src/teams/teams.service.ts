@@ -5,7 +5,7 @@ import { Model } from 'mongoose';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Game } from '../games/schemas/game.schema';
-import { CollegeLeague, League } from '../utils/enum';
+import { CollegeLeague, League, LOGO_ONLY_LEAGUES } from '../utils/enum';
 import { D1_PARENT_IDS, getESPNTeams } from '../utils/fetchData/espnAllData';
 import { HockeyData } from '../utils/fetchData/hockeyData';
 import { HistoricalTeams } from '../utils/HistoricalTeams';
@@ -22,14 +22,7 @@ const DIVISION_ONE_LEAGUES = new Set<string>([
 ]);
 
 /** Minor college leagues whose logos are collected but teams are NOT stored in MongoDB. */
-const MINOR_LEAGUES = new Set<string>([
-  League.NAIA,
-  League.NCAAD2,
-  League.NCAAD3,
-  League.NCCAA,
-  League.USCAA,
-  League.NJCAA,
-]);
+const MINOR_LEAGUES = LOGO_ONLY_LEAGUES;
 
 /**
  * How long the per-team active-game counts stay valid.

@@ -630,10 +630,11 @@ cased or suffixed value (`"final"`, `"FINAL AET"`) is still spared. Skipped game
 `[fetchGamesScores] Skipped N old game(s) carrying a score or a decided status: they are not stuck
 games.`
 
-### `fetchGamesForLiveScoreUpdate(hours = 2)`
+### `fetchGamesForLiveScoreUpdate(hours = 0)`
 
 Selects the games the cycle re-scores: `isActive: true`, started between `now - staleGameMaxAgeDays`
-and `now - hours`, with a non-terminal (or missing) `gameStatus`. The lower bound is deliberate: it
+and `now - hours` (default `0`, so every game that has already started is included immediately instead
+of waiting 2 hours), with a non-terminal (or missing) `gameStatus`. The lower bound is deliberate: it
 bounds the scan to ~90 days of games so the cycle cannot grow without limit (unbounded scans had
 caused heap OOM → restarts → boot recovery → repeat), and it lets `removeStaleUnresolvedGames()`
 catch up between cycles.

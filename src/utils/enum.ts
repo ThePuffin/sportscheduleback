@@ -39,3 +39,13 @@ export enum MinorLeague {
   NCAAD2 = 'NCAAD2',
   NCCAA = 'NCCAA',
 }
+
+/** Minor college leagues whose logos are collected but games/teams are NOT stored in MongoDB. */
+export const LOGO_ONLY_LEAGUES = new Set<string>([
+  League.NAIA,
+  League.NCAAD2,
+  League.NCAAD3,
+  League.NCCAA,
+  League.USCAA,
+  League.NJCAA,
+]);

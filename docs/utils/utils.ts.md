@@ -44,7 +44,8 @@ Checks whether a requested date range overlaps the active season/playoff period 
 
 ### `needRefresh(leagueName, games)`
 
-Decides whether a league should be refreshed based on age of the current game data.
+Decides whether a league should be refreshed based on age of the current game data. Returns `true`
+safely when `games` is empty or its first bucket array is empty (`!firstGame || !firstGame.updateDate`).
 
 ### `seasonUtils`
 

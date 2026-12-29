@@ -4,7 +4,7 @@ import { GameService } from '../games/games.service';
 import { RefreshTimestampService } from '../games/refresh-timestamps.service';
 import { TeamService } from '../teams/teams.service';
 import { readableDate } from '../utils/date';
-import { League } from '../utils/enum';
+import { League, LOGO_ONLY_LEAGUES } from '../utils/enum';
 import { seasonUtils } from '../utils/utils';
 
 @Injectable()
@@ -15,6 +15,9 @@ export class CronService implements OnModuleInit {
   private rotatingLeagueCursor: number = 0;
   private rotatingLeaguesDone: boolean = false;
   private rotationDayKey: string = '';
+  // Set when fetchAndApplyScores() skips during an active league rotation so it
+  // runs as soon as the current league finishes instead of starving.
+  private isScoreRefreshPending: boolean = false;
   // Team records refresh (see refreshTeamRecordsMorning/Afternoon)
   private isRefreshingTeamRecords: boolean = false;
   // Finished-season records finalization (see finalizeFinishedSeasonRecords)
@@ -98,7 +101,9 @@ export class CronService implements OnModuleInit {
    */
   @Cron('*/3 * * * *') // EVERY 3 MINUTES — one league per tick (suspended 4 AM-11 AM NY)
   async refreshLeaguesOneByOne() {
-    const leagueValues = Object.values(League);
+    const leagueValues = Object.values(League).filter(
+      (league) => !LOGO_ONLY_LEAGUES.has(league),
+    );
 
     const nyNow = new Date(
       new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }),
@@ -114,14 +119,6 @@ export class CronService implements OnModuleInit {
       this.rotatingLeaguesDone = false;
     }
 
-    // List complete for today — wait for the next day's window
-    if (this.rotatingLeaguesDone) {
-      console.info(
-        `[Cron] League rotation: all ${leagueValues.length} leagues already refreshed today — waiting for the next NY day reset.`,
-      );
-      return;
-    }
-
     // Never overlap the score recovery cycle (same function family: third-party
     // APIs + Mongo). The slot is NOT consumed — postponed to the next tick.
     if (this.gameService.isScoreRecoveryRunning) {
@@ -134,6 +131,24 @@ export class CronService implements OnModuleInit {
     if (this.isRotatingLeagueInProgress) {
       console.info(
         '[Cron] League rotation: previous league refresh still running — skipping this tick.',
+      );
+      return;
+    }
+
+    // Yield to a pending score recovery cycle before starting the next league
+    // (or idling) so live scores are never starved during a full rotation.
+    if (this.isScoreRefreshPending) {
+      console.info(
+        '[Cron] League rotation: yielding tick to pending fetchGamesScores cycle.',
+      );
+      await this.fetchAndApplyScores();
+      return;
+    }
+
+    // List complete for today — wait for the next day's window
+    if (this.rotatingLeaguesDone) {
+      console.info(
+        `[Cron] League rotation: all ${leagueValues.length} leagues already refreshed today — waiting for the next NY day reset.`,
       );
       return;
     }
@@ -207,18 +222,17 @@ export class CronService implements OnModuleInit {
     } finally {
       this.isRotatingLeagueInProgress = false;
     }
+
+    if (this.isScoreRefreshPending) {
+      console.info(
+        '[Cron] League rotation: running pending fetchGamesScores cycle after league finished.',
+      );
+      await this.fetchAndApplyScores();
+    }
   }
 
   @Cron('2-59/10 * * * *') // EVERY 10 MINUTES, offset :02
   async fetchAndApplyScores() {
-    // Never overlap the heavy refresh cycles (league rotation / oldies):
-    // two concurrent third-party + Mongo cycles is one of the blocking causes.
-    if (this.isHeavyRefreshRunning) {
-      console.info(
-        '[Cron] Skipping fetchGamesScores — heavy league refresh in progress.',
-      );
-      return;
-    }
     try {
       // get current time in New York
       const nyNow = new Date(
@@ -228,9 +242,29 @@ export class CronService implements OnModuleInit {
 
       // run only between 11:00 (11am) and 04:00 (4am next day) New York time
       if (!(hour >= 11 || hour < 4)) {
+        this.isScoreRefreshPending = false;
         return;
       }
 
+      // Never overlap the heavy refresh cycles (league rotation / oldies):
+      // two concurrent third-party + Mongo cycles is one of the blocking causes.
+      // When blocked by the rotation, remember the skipped run so it executes as
+      // soon as the current league finishes instead of starving.
+      if (this.isHeavyRefreshRunning) {
+        if (this.isRotatingLeagueInProgress) {
+          this.isScoreRefreshPending = true;
+          console.info(
+            '[Cron] Skipping fetchGamesScores — heavy league refresh in progress (queued to run right after).',
+          );
+        } else {
+          console.info(
+            '[Cron] Skipping fetchGamesScores — heavy league refresh in progress.',
+          );
+        }
+        return;
+      }
+
+      this.isScoreRefreshPending = false;
       console.info(
         `[Cron] Running fetchGamesScores cron job (NY hour=${hour})`,
       );

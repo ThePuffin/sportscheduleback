@@ -61,6 +61,10 @@ describe('Utility Functions', () => {
       expect(await needRefresh(League.NHL, {})).toBe(true);
     });
 
+    it('should return true for needRefresh if games bucket array is empty', async () => {
+      expect(await needRefresh(League.NHL, { data: [] })).toBe(true);
+    });
+
     it('should return false for needRefresh if updateDate is recent', async () => {
       jest.setSystemTime(new Date('2024-01-05'));
       const mockGames = {
