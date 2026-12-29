@@ -2,11 +2,11 @@
 
 ## Purpose
 
-Provides NHL and PWHL team, schedule, standings, and score data adapters.
+Provides PWHL team, schedule, standings, and score data adapters. NHL data is sourced exclusively from ESPN (`espnAllData.ts`).
 
 ## HTTP client
 
-All NHL / HockeyTech / PWHL outbound requests now go through the shared HTTP client
+All HockeyTech / PWHL outbound requests go through the shared HTTP client
 (`backend/src/utils/httpClient.ts`) via a local `hockeyFetch()` wrapper: 15s timeout, 1 network retry
 with exponential backoff, in-flight de-duplication (identical concurrent calls share one upstream
 round-trip) and the concurrency cap (default 6). The live PWHL feed (`getPWHLRealTimeData()`) is
@@ -62,15 +62,6 @@ resulting records before oldies inserts or corrects each game document.
 historical phase values to the current `team.record`. When the current phase has no standings for a
 team, the schedule replay supplies its phase-specific record.
 
-## NHL historical records
-
-NHL schedules expose `gameType` (pre-season, regular season, or playoffs), game state, final scores,
-and overtime/shootout period information, but not an authoritative cumulative record per game.
-Historical fetches replay distinct NHL games in date order and calculate records independently for
-each game type. Completed pre-season and regular-season records are normalized to the phase final;
-playoff records remain game-specific so they progress from one game to the next. The temporary NHL
-schedule fields used for this replay are removed before games are returned.
-
 ## Team Records (`teamRecords`)
 
 `getHockeySchedule(activeTeams, leagueLogos, league, forceUpdate, season?, teamRecords?)` accepts an
@@ -106,9 +97,9 @@ given) the map is deliberately left untouched so the historical record stays fro
 
 ## Team Colors
 
-`getHockeySchedule()` logs one fetched-game count per NHL/PWHL team and concludes with the number of team schedules processed and distinct games found.
+`getHockeySchedule()` logs one fetched-game count per PWHL team and concludes with the number of team schedules processed and distinct games found.
 
-NHL and PWHL teams resolve their colors through `getTeamColors()` from `../Colors`:
+PWHL teams resolve their colors through `getTeamColors()` from `../Colors`:
 the stored `ColorsTeam` entry wins, otherwise the generic default placeholder
 (`#ffffff` on `#000000`) is used. Non-college leagues never borrow colors from
 another league.

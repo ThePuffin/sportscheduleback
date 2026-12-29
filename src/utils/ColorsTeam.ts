@@ -11627,10 +11627,6 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
     color: '#a2aaad',
     backgroundColor: '#121212',
   },
-  'NHL-LAK': {
-    color: '#ffffff',
-    backgroundColor: '#000000',
-  },
   'NHL-MIN': {
     color: '#ae122a',
     backgroundColor: '#124734',
@@ -11641,10 +11637,6 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
   },
   'NHL-NJ': {
     color: '#e30b2b',
-    backgroundColor: '#000000',
-  },
-  'NHL-NJD': {
-    color: '#ffffff',
     backgroundColor: '#000000',
   },
   'NHL-NSH': {
@@ -11690,10 +11682,6 @@ export const ColorsTeamEnum: Record<string, { color: string; backgroundColor: st
   'NHL-TB': {
     color: '#ffffff',
     backgroundColor: '#003e7e',
-  },
-  'NHL-TBL': {
-    color: '#ffffff',
-    backgroundColor: '#000000',
   },
   'NHL-TOR': {
     color: '#ffffff',

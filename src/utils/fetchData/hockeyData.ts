@@ -1,9 +1,7 @@
 import { League } from '../../utils/enum';
 import type { GameFormatted } from '../../utils/interface/game';
-import type { NHLGameAPI } from '../../utils/interface/gameNHL';
 import type {
   PWHLResponse,
-  TeamNHL,
   TeamPWHL,
   TeamType,
 } from '../../utils/interface/team';
@@ -12,10 +10,9 @@ import { resolveGameEndType } from '../gameStatus';
 import { httpRequest } from '../httpClient';
 import { PWHLGameAPI } from '../interface/gamePWHL';
 import { capitalize, getLuminance } from '../utils';
-const leagueName = League.NHL;
 const pwhlAPI = 'https://lscluster.hockeytech.com/feed/';
 
-// Hard timeout of a single HockeyTech / NHL call. Without it a hanging
+// Hard timeout of a single HockeyTech call. Without it a hanging
 // connection could block a refresh forever.
 const HOCKEY_FETCH_TIMEOUT_MS = 15000;
 
@@ -290,63 +287,6 @@ export class HockeyData {
     }
   }
 
-  async getNHLTeams(): Promise<TeamType[]> {
-    try {
-      let allTeams: TeamNHL[];
-
-      const fetchedTeams = await hockeyFetch(
-        'https://api-web.nhle.com/v1/standings/now',
-      );
-      const fetchTeams = await fetchedTeams.json();
-      allTeams = await fetchTeams.standings;
-
-      allTeams = allTeams.map((team: TeamNHL) => {
-        if (team.teamAbbrev.default === 'ARI') {
-          team.teamAbbrev.default = 'UTA';
-          team.teamCommonName.default = 'Utah';
-        }
-        return team;
-      });
-
-      const activeTeams = allTeams.map((team: TeamNHL) => {
-        const { teamAbbrev, teamName, teamLogo, teamCommonName } = team;
-        const teamID = teamAbbrev.default;
-        const uniqueId = `${leagueName}-${teamID}`;
-
-        const resolvedColors = getTeamColors(uniqueId);
-        let colorTeam = resolvedColors.color;
-        let backgroundColorTeam = resolvedColors.backgroundColor;
-
-        if (getLuminance(colorTeam) < getLuminance(backgroundColorTeam)) {
-          const temp = colorTeam;
-          colorTeam = backgroundColorTeam;
-          backgroundColorTeam = temp;
-        }
-
-        return {
-          uniqueId,
-          id: teamID,
-          abbrev: teamID,
-          label: capitalize(teamName?.default),
-          teamLogo: teamLogo,
-          teamLogoDark: teamLogo,
-          teamCommonName: capitalize(teamCommonName.default),
-          league: leagueName.toUpperCase(),
-          color: colorTeam,
-          backgroundColor: backgroundColorTeam,
-          wins: team.wins,
-          losses: team.losses,
-          otLosses: team.otLosses,
-        };
-      });
-
-      return activeTeams;
-    } catch (error) {
-      console.error('Error fetching data =>', error);
-      return [];
-    }
-  }
-
   async getPWHLTeams(): Promise<TeamType[]> {
     try {
       const leagueName = League.PWHL;
@@ -483,20 +423,6 @@ export class HockeyData {
     await Promise.all(
       activeTeams.map(async (team) => {
         try {
-          if (league === League.NHL) {
-            const { id, uniqueId } = team;
-            const leagueID = `${league}-${id}`;
-            const teamGames = await this.getNHLTeamschedule(
-              id,
-              uniqueId,
-              leagueLogos,
-              season,
-            );
-            allGames[leagueID] = teamGames;
-            console.info(
-              `[Schedule] ${league} ${team.label || uniqueId}: ${teamGames.length} game(s) fetched.`,
-            );
-          }
           if (league === League.PWHL) {
             const { id, uniqueId } = team;
             const leagueID = `${league}-${id}`;
@@ -523,9 +449,6 @@ export class HockeyData {
     );
 
     const fetchedGames = Object.values(allGames).flat() as any[];
-    if (league === League.NHL && season !== undefined) {
-      this.applyNHLHistoricalRecords(allGames);
-    }
     const distinctGames = new Set(
       fetchedGames.map((game) =>
         game?.startTimeUTC && game?.homeTeamId && game?.awayTeamId
@@ -548,43 +471,32 @@ export class HockeyData {
 
   fetchGamesData = async (id: string, league: string, season?: number) => {
     try {
-      let fetchGames;
-      if (league === League.NHL) {
-        const seasonParam = season ? `${season}${season + 1}` : 'now';
-        const fetchedGames = await hockeyFetch(
-          `https://api-web.nhle.com/v1/club-schedule-season/${id}/${seasonParam}`,
-        );
-        const tempGames = await fetchedGames.json();
-
-        fetchGames = await tempGames.games;
+      if (league !== League.PWHL) {
+        return [];
       }
-      if (league === League.PWHL) {
-        const seasonIds = await this.getPWHLSeasonIds(season);
-        const urls = seasonIds.length
-          ? seasonIds.map(
-              (seasonId) =>
-                `${pwhlAPI}?feed=modulekit&view=schedule&key=446521baf8c38984&client_code=pwhl&season_id=${seasonId}`,
-            )
-          : [
-              `${pwhlAPI}?feed=modulekit&view=schedule&key=446521baf8c38984&client_code=pwhl`,
-            ];
-        const fetchedSchedules = await Promise.all(
-          urls.map((url) => hockeyFetch(url).then((res) => res.json())),
-        );
-        const allFetchGames = fetchedSchedules.flatMap(
-          (json) => json?.SiteKit?.Schedule || [],
-        );
-        fetchGames = allFetchGames.filter(
-          (game) =>
-            normalizePWHLCode(game.home_team_code || '').toLowerCase() ===
-              normalizePWHLCode(id || '').toLowerCase() ||
-            normalizePWHLCode(game.visiting_team_code || '').toLowerCase() ===
-              normalizePWHLCode(id || '').toLowerCase(),
-        );
-        return (await fetchGames.games) || fetchGames;
-      }
-      console.info('yes', id);
-      return (await fetchGames.games) || fetchGames;
+      const seasonIds = await this.getPWHLSeasonIds(season);
+      const urls = seasonIds.length
+        ? seasonIds.map(
+            (seasonId) =>
+              `${pwhlAPI}?feed=modulekit&view=schedule&key=446521baf8c38984&client_code=pwhl&season_id=${seasonId}`,
+          )
+        : [
+            `${pwhlAPI}?feed=modulekit&view=schedule&key=446521baf8c38984&client_code=pwhl`,
+          ];
+      const fetchedSchedules = await Promise.all(
+        urls.map((url) => hockeyFetch(url).then((res) => res.json())),
+      );
+      const allFetchGames = fetchedSchedules.flatMap(
+        (json) => json?.SiteKit?.Schedule || [],
+      );
+      const fetchGames = allFetchGames.filter(
+        (game) =>
+          normalizePWHLCode(game.home_team_code || '').toLowerCase() ===
+            normalizePWHLCode(id || '').toLowerCase() ||
+          normalizePWHLCode(game.visiting_team_code || '').toLowerCase() ===
+            normalizePWHLCode(id || '').toLowerCase(),
+      );
+      return fetchGames;
     } catch (error) {
       console.error('Error fetching games:', id, error);
       throw id;
@@ -675,141 +587,6 @@ export class HockeyData {
       `[Records] PWHL standings returned nothing for season ${seasonId} — using the schedule replay.`,
     );
     return replayRecords;
-  }
-
-  getNHLStandings = async () => {
-    try {
-      const date = new Date().toISOString().slice(0, 10);
-      return await this.getNHLStandingsForDate(date);
-    } catch (error) {
-      console.error('Error fetching NHL standings:', error);
-      return {};
-    }
-  };
-
-  private getNHLGameType(game: NHLGameAPI): number {
-    return Number(game.gameType);
-  }
-
-  private async getNHLStandingsForDate(date: string) {
-    try {
-      const response = await hockeyFetch(
-        `https://api-web.nhle.com/v1/standings/${date}`,
-      );
-      const json = await response.json();
-      const standings = json.standings;
-      const records = {};
-      standings.forEach((team) => {
-        const abbrev =
-          team.teamAbbrev.default === 'ARI' ? 'UTA' : team.teamAbbrev.default;
-        records[abbrev] = `${team.wins}-${team.losses}-${team.otLosses}`;
-      });
-      return records;
-    } catch (error) {
-      console.error(`Error fetching NHL standings for ${date}:`, error);
-      return {};
-    }
-  }
-
-  private applyNHLHistoricalRecords(allGames: Record<string, GameFormatted[]>) {
-    const games = Object.values(allGames).flat() as any[];
-    const byPhase = new Map<number, Map<string, any[]>>();
-
-    for (const game of games) {
-      const phase = Number(game.recordSeasonType);
-      const key = `${game.startTimeUTC}|${game.homeTeamId}|${game.awayTeamId}`;
-      if (!byPhase.has(phase)) byPhase.set(phase, new Map());
-      const phaseGames = byPhase.get(phase)!;
-      if (!phaseGames.has(key)) phaseGames.set(key, []);
-      phaseGames.get(key)!.push(game);
-    }
-
-    for (const [phase, phaseGamesByKey] of byPhase) {
-      const phaseGames = [...phaseGamesByKey.values()]
-        .map((copies) => copies[0])
-        .sort(
-          (a, b) =>
-            new Date(a.startTimeUTC).getTime() -
-            new Date(b.startTimeUTC).getTime(),
-        );
-      const records = new Map<
-        string,
-        { wins: number; losses: number; otLosses: number }
-      >();
-      const recordsAtGame = new Map<string, { home: string; away: string }>();
-      const teamRecord = (teamId: string) => {
-        if (!records.has(teamId)) {
-          records.set(teamId, { wins: 0, losses: 0, otLosses: 0 });
-        }
-        return records.get(teamId)!;
-      };
-      const finished = (game: any) =>
-        ['FINAL', 'OFF', 'OVER'].includes(
-          String(game.scheduleGameState || '').toUpperCase(),
-        );
-
-      for (const game of phaseGames) {
-        const home = teamRecord(game.homeTeamId);
-        const away = teamRecord(game.awayTeamId);
-        const gameKey = `${game.startTimeUTC}|${game.homeTeamId}|${game.awayTeamId}`;
-        const homeScore = Number(game.scheduleHomeScore);
-        const awayScore = Number(game.scheduleAwayScore);
-        if (
-          finished(game) &&
-          Number.isFinite(homeScore) &&
-          Number.isFinite(awayScore) &&
-          homeScore !== awayScore
-        ) {
-          const winner = homeScore > awayScore ? home : away;
-          const loser = homeScore > awayScore ? away : home;
-          winner.wins += 1;
-          if (
-            game.scheduleLastPeriodType === 'OT' ||
-            game.scheduleLastPeriodType === 'SO'
-          ) {
-            loser.otLosses += 1;
-          } else {
-            loser.losses += 1;
-          }
-        }
-        recordsAtGame.set(gameKey, {
-          home: `${home.wins}-${home.losses}-${home.otLosses}`,
-          away: `${away.wins}-${away.losses}-${away.otLosses}`,
-        });
-      }
-
-      const recordString = (teamId: string) => {
-        const record = teamRecord(teamId);
-        return `${record.wins}-${record.losses}-${record.otLosses}`;
-      };
-      const phaseComplete = phaseGames.every(finished);
-
-      for (const game of phaseGames) {
-        const recordsForGame =
-          phase !== 3 && phaseComplete
-            ? {
-                home: recordString(game.homeTeamId),
-                away: recordString(game.awayTeamId),
-              }
-            : recordsAtGame.get(
-                `${game.startTimeUTC}|${game.homeTeamId}|${game.awayTeamId}`,
-              )!;
-
-        for (const copy of phaseGamesByKey.get(
-          `${game.startTimeUTC}|${game.homeTeamId}|${game.awayTeamId}`,
-        ) ?? []) {
-          copy.homeTeamRecord = recordsForGame.home;
-          copy.awayTeamRecord = recordsForGame.away;
-        }
-      }
-    }
-
-    for (const game of games) {
-      delete game.scheduleGameState;
-      delete game.scheduleHomeScore;
-      delete game.scheduleAwayScore;
-      delete game.scheduleLastPeriodType;
-    }
   }
 
   getPWHLTeamschedule = async (
@@ -919,89 +696,6 @@ export class HockeyData {
         };
       })
       .filter((game) => game !== undefined && game !== null);
-    return gamesData;
-  };
-
-  getNHLTeamschedule = async (
-    id: string,
-    teamUniqueId: string,
-    leagueLogos: { string },
-    season?: number,
-  ) => {
-    const games: NHLGameAPI[] = await this.fetchGamesData(
-      id,
-      League.NHL,
-      season,
-    );
-
-    const now = new Date();
-    const isActive = true;
-
-    let gamesData: GameFormatted[] = games.map((game: NHLGameAPI) => {
-      const {
-        awayTeam,
-        homeTeam,
-        venue,
-        gameDate,
-        startTimeUTC,
-        gameCenterLink,
-      } = game;
-
-      if (!season) {
-        if (new Date(startTimeUTC) < now) return;
-      }
-
-      const awayTeamName = `${awayTeam.placeName.default} ${awayTeam.commonName.default}`;
-      const homeTeamName = `${homeTeam.placeName.default} ${homeTeam.commonName.default}`;
-
-      return {
-        arenaName: capitalize(venue?.default) || '',
-        awayTeam: capitalize(awayTeamName),
-        awayTeamId: `${leagueName}-${awayTeam.abbrev}`,
-        awayTeamLogo: leagueLogos[awayTeam.abbrev],
-        awayTeamLogoDark: leagueLogos[awayTeam.abbrev],
-        awayTeamShort: awayTeam.abbrev,
-        gameDate: gameDate,
-        homeTeam: capitalize(homeTeamName),
-        homeTeamId: `${leagueName}-${homeTeam.abbrev}`,
-        homeTeamLogo: leagueLogos[homeTeam.abbrev],
-        homeTeamLogoDark: leagueLogos[homeTeam.abbrev],
-        homeTeamShort: homeTeam.abbrev,
-        homeTeamScore: null,
-        awayTeamScore: null,
-        gameStatus: null,
-        recordSeasonType: this.getNHLGameType(game),
-        scheduleGameState: game.gameState,
-        scheduleHomeScore: game.homeTeam.score,
-        scheduleAwayScore: game.awayTeam.score,
-        scheduleLastPeriodType: game.periodDescriptor?.periodType,
-        gamePeriod: game.periodDescriptor?.number,
-        gameEndType: ['FINAL', 'OFF', 'OVER'].includes(
-          String(game.gameState || '').toUpperCase(),
-        )
-          ? game.periodDescriptor?.periodType === 'SO'
-            ? 'SO'
-            : game.periodDescriptor?.periodType === 'OT'
-              ? (game.periodDescriptor?.number ?? 0) > 4
-                ? `${game.periodDescriptor.number - 3}OT`
-                : 'OT'
-              : undefined
-          : undefined,
-        seriesSummary: (game as any).seriesSummary?.seriesStatusShort,
-        seriesStatus: (game as any).seriesSummary?.seriesStatusLong,
-        league: leagueName,
-        placeName: capitalize(homeTeam.placeName.default),
-        selectedTeam: homeTeam.abbrev === id,
-        startTimeUTC: new Date(startTimeUTC).toISOString(),
-        teamSelectedId: teamUniqueId,
-        isActive,
-        uniqueId: `${teamUniqueId}-${gameDate}-1`,
-        urlLive: `https://www.nhl.com/${gameCenterLink}`,
-      };
-    });
-
-    gamesData = gamesData.filter((game) => game !== undefined && game !== null);
-
     return gamesData;
   };
 

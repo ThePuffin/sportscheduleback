@@ -2,6 +2,15 @@
 
 > **📚 Per-file documentation:** For AI-readable documentation of backend modules, see the [docs](./docs/) directory. Each file has a matching Markdown explanation of its purpose, key features, responsibilities and data flow.
 
+## Removed: NHL adapter and fallback from `HockeyData` (ESPN-only NHL data)
+
+Removed all NHL fetching code from `HockeyData` and the NHL `HockeyData` fallback from `TeamService.getTeams()`. Previously, when `getESPNTeams(League.NHL)` returned `[]` (e.g. Akamai 403 block), `TeamService` fell back to `HockeyData.getNHLTeams()`, storing NHL 3-letter codes (`LAK`, `TBL`, ...) as `team.id`. Those IDs broke subsequent ESPN schedule fetches (`HTTP 400 Bad request for team with value: LAK`). NHL teams and schedules now come exclusively from ESPN.
+
+- **`backend/src/utils/fetchData/hockeyData.ts`** — removed `getNHLTeams()`, `getNHLStandings()`, `getNHLStandingsForDate()`, `getNHLGameType()`, `applyNHLHistoricalRecords()`, `getNHLTeamschedule()`, the NHL branch of `getHockeySchedule()` / `fetchGamesData()`, and NHL imports (`NHLGameAPI`, `TeamNHL`, `League.NHL`). Preserved all PWHL logic and observability logs.
+- **`backend/src/teams/teams.service.ts`** — removed both NHL `HockeyData.getNHLTeams()` fallback branches in `getTeams()`.
+- **`backend/docs/utils/fetchData/hockeyData.ts.md`** — removed the NHL historical records section and updated Purpose / HTTP client / Team Colors sections to PWHL-only.
+- **`backend/src/utils/fetchData/hockeyData.spec.ts`** — removed the obsolete `applyNHLHistoricalRecords` test.
+
 ## Fixed: Score refresh starvation, 2-hour start delay, and premature 3-hour `FINISHED` cutoff
 
 Live scores stopped updating in early evening (~19:00 FR / 13:00 NY) and early morning (~06:00 FR / 00:00 NY) due to three compounding issues: `refreshLeaguesOneByOne()` resetting at midnight NY (and resuming after the 4–11 AM NY suspension) and starving `fetchAndApplyScores()` via `isHeavyRefreshRunning`, `fetchGamesForLiveScoreUpdate(2)` ignoring games started less than 2 hours ago, and `getESPNScores()` forcing games older than 3 hours to `FINISHED`.
